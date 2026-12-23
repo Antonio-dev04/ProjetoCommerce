@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none" role="img" aria-label="P·COMMERCE — P·C Interlock">
+  <rect width="96" height="96" rx="22" fill="#6d28d9"/>
+  <!-- Subtle inner border -->
+  <rect x="4" y="4" width="88" height="88" rx="18" stroke="#ddd6fe" stroke-width="1.5" stroke-opacity="0.28"/>
+  <!-- Left P glyph -->
+  <path d="M23 70V28H38.5C46 28 50.5 32.5 50.5 39C50.5 45.5 46 50 38.5 50H23" stroke="#f8f7f4" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Right C arc -->
+  <path d="M74 36.5A17 17 0 1 0 74 61.5" stroke="#facc15" stroke-width="8" stroke-linecap="round"/>
+  <!-- Signature brand dot (·) linking P and C -->
+  <circle cx="48" cy="64" r="6" fill="#facc15"/>
+</svg>

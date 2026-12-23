@@ -1,0 +1,374 @@
+@import "tailwindcss";
+
+:root {
+  /* Paleta: Roxo (Primário) + Amarelo (Destaque) + Neutro Quente (Base) */
+  --brand-purple: #6d28d9;
+  --brand-purple-dark: #4c1d95;
+  --brand-purple-deep: #1e1136;
+  --brand-purple-soft: #f5f3ff;
+  --brand-purple-border: #ddd6fe;
+
+  --brand-yellow: #facc15;
+  --brand-yellow-hover: #fde047;
+  --brand-yellow-soft: #fefce8;
+  --brand-yellow-border: #fde68a;
+
+  --surface-bg: #f8f7f4;
+  --surface-card: #ffffff;
+  --surface-muted: #f2f0ec;
+  --ink-primary: #1c1917;
+  --ink-secondary: #57534e;
+  --border-subtle: #e7e5e0;
+
+  --ease-craft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+body {
+  background-color: var(--surface-bg);
+  color: var(--ink-primary);
+  font-family:
+    var(--font-sans),
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Display font inspired by geometric inline lettering — use ONLY on short titles & sidebar brand/topics */
+.font-display {
+  font-family: var(--font-display), var(--font-sans), sans-serif;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  word-spacing: 0.28em;
+  padding-inline: 0.16em;
+  margin-inline: -0.16em;
+}
+
+/* Crisp numeric alignment for financial tables & KPIs */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile press feedback (Doherty threshold < 100ms) */
+.pc-pressable {
+  transition:
+    transform 120ms var(--ease-craft),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.pc-pressable:active {
+  transform: scale(0.975);
+}
+
+/* =========================================================
+   High-Craft Interaction Primitives (ProjetoCommerce)
+   ========================================================= */
+
+/* 1. Pulse to confirm (checkmark draw + emerald radial pulse) */
+@keyframes craft-confirm-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.52);
+    transform: scale(0.98);
+  }
+  45% {
+    box-shadow: 0 0 0 11px rgba(16, 185, 129, 0);
+    transform: scale(1.025);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+    transform: scale(1);
+  }
+}
+
+@keyframes craft-check-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.craft-confirm-pulse,
+.pc-confirm-pulse {
+  animation: craft-confirm-pulse 560ms var(--ease-craft) both;
+}
+
+.craft-check-path,
+.pc-check-path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: craft-check-draw 320ms var(--ease-craft) 40ms forwards;
+}
+
+/* 2. Reveal with masks (clip-path wipes instead of plain fades) */
+@keyframes craft-mask-reveal-up {
+  from {
+    clip-path: inset(0 -16px 100% -16px round 16px);
+    transform: translateY(8px);
+    opacity: 0.72;
+  }
+  to {
+    clip-path: inset(-16px -16px -16px -16px);
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes craft-mask-reveal-right {
+  from {
+    clip-path: inset(-16px 100% -16px -16px round 16px);
+    opacity: 0.75;
+  }
+  to {
+    clip-path: inset(-16px -16px -16px -16px);
+    opacity: 1;
+  }
+}
+
+.craft-mask-reveal-up,
+.pc-mask-reveal-up {
+  animation: craft-mask-reveal-up 440ms var(--ease-craft) both;
+}
+
+.craft-mask-reveal-right,
+.pc-mask-reveal-right {
+  animation: craft-mask-reveal-right 420ms var(--ease-craft) both;
+}
+
+/* 3. Skeleton handoff (continuous shimmer-to-content wipe) */
+@keyframes craft-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes craft-handoff-sweep {
+  0% {
+    transform: translateX(-110%);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(120%);
+    opacity: 0;
+  }
+}
+
+@keyframes craft-handoff-reveal {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.craft-skeleton-shimmer::after,
+.pc-skeleton-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.72) 50%,
+    transparent 100%
+  );
+  animation: craft-shimmer 1.35s linear infinite;
+}
+
+.pc-skeleton-bar {
+  position: relative;
+  overflow: hidden;
+  background-color: #e7e5e0;
+}
+
+.craft-handoff-content,
+.pc-handoff-reveal {
+  animation: craft-handoff-reveal 440ms var(--ease-craft) both;
+}
+
+.craft-handoff-beam,
+.pc-handoff-glint {
+  animation: craft-handoff-sweep 520ms var(--ease-craft) both;
+}
+
+/* 4. Liquid heart (bottom-up fill + horizontal wave slosh + bounce) */
+@keyframes craft-liquid-wave {
+  0% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(-16px);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes craft-heart-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.22);
+  }
+  65% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.craft-liquid-wave,
+.pc-liquid-wave {
+  animation: craft-liquid-wave 900ms var(--ease-craft) 1;
+}
+
+.craft-heart-pop,
+.pc-heart-pop {
+  animation: craft-heart-pop 460ms var(--ease-spring) 1;
+}
+
+/* 5. Origin-aware menu & focus stage transitions */
+@keyframes craft-menu-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.86) translateY(-4px);
+    filter: blur(2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
+}
+
+.craft-menu-pop,
+.pc-origin-menu {
+  animation: craft-menu-pop 190ms var(--ease-craft) both;
+}
+
+@keyframes craft-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes craft-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.craft-drawer-in,
+.pc-drawer-in {
+  animation: craft-drawer-in 240ms var(--ease-craft) both;
+}
+
+.craft-backdrop-in,
+.pc-backdrop-in {
+  animation: craft-backdrop-in 200ms ease-out both;
+}
+
+/* 6. Velocity slider custom range input */
+input[type="range"].craft-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].craft-range:focus {
+  outline: none;
+}
+
+input[type="range"].craft-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+}
+
+input[type="range"].craft-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  width: 18px;
+  margin-top: -6px;
+  border-radius: 9999px;
+  background: #facc15;
+  border: 2.5px solid #5b21b6;
+  box-shadow: 0 2px 6px rgba(28, 25, 23, 0.18);
+  transition: transform 140ms var(--ease-spring), box-shadow 140ms ease;
+}
+
+input[type="range"].craft-range:hover::-webkit-slider-thumb,
+input[type="range"].craft-range:active::-webkit-slider-thumb {
+  transform: scale(1.14);
+  box-shadow: 0 3px 10px rgba(109, 40, 217, 0.34);
+}
+
+input[type="range"].craft-range::-moz-range-thumb {
+  height: 18px;
+  width: 18px;
+  border-radius: 9999px;
+  background: #facc15;
+  border: 2.5px solid #5b21b6;
+  box-shadow: 0 2px 6px rgba(28, 25, 23, 0.18);
+}
+
+/* Hide scrollbars nicely on rubber-band rails while preserving scroll */
+.craft-rail-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.craft-rail-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Reduced motion guardrail */
+@media (prefers-reduced-motion: reduce) {
+  .craft-confirm-pulse,
+  .pc-confirm-pulse,
+  .craft-check-path,
+  .pc-check-path,
+  .craft-mask-reveal-up,
+  .pc-mask-reveal-up,
+  .craft-mask-reveal-right,
+  .pc-mask-reveal-right,
+  .craft-skeleton-shimmer::after,
+  .pc-skeleton-bar::after,
+  .craft-handoff-content,
+  .pc-handoff-reveal,
+  .craft-handoff-beam,
+  .pc-handoff-glint,
+  .craft-liquid-wave,
+  .pc-liquid-wave,
+  .craft-heart-pop,
+  .pc-heart-pop,
+  .craft-menu-pop,
+  .pc-origin-menu,
+  .craft-drawer-in,
+  .pc-drawer-in,
+  .craft-backdrop-in,
+  .pc-backdrop-in {
+    animation: none !important;
+    clip-path: none !important;
+    stroke-dashoffset: 0 !important;
+  }
+}
