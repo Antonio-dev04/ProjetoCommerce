@@ -16,6 +16,43 @@ import type {
 } from "@/types/commerce";
 
 const DEFAULT_UNLOCK_QUOTA = 30;
+const GUEST_STORAGE_KEY = "pc_guest_state_v1";
+
+function loadGuestState(): PersistedState {
+  if (typeof window === "undefined") return INITIAL_STATE;
+  try {
+    const raw = window.localStorage.getItem(GUEST_STORAGE_KEY);
+    if (!raw) return INITIAL_STATE;
+    const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    return {
+      watchlist: Array.isArray(parsed.watchlist) ? parsed.watchlist : [],
+      simulations: Array.isArray(parsed.simulations) ? parsed.simulations : [],
+      unlockedSupplierIds: Array.isArray(parsed.unlockedSupplierIds)
+        ? parsed.unlockedSupplierIds
+        : [],
+      customReviews:
+        parsed.customReviews && typeof parsed.customReviews === "object"
+          ? parsed.customReviews
+          : {},
+      defaultTaxRegime: parsed.defaultTaxRegime ?? "simples",
+      defaultTaxRatePct:
+        typeof parsed.defaultTaxRatePct === "number"
+          ? parsed.defaultTaxRatePct
+          : 6,
+    };
+  } catch {
+    return INITIAL_STATE;
+  }
+}
+
+function saveGuestState(next: PersistedState) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 interface WorkspaceUser {
   id: string;
@@ -57,6 +94,7 @@ interface WorkspaceContextValue extends PersistedState {
   workspace: WorkspaceMeta | null;
   unlockQuota: number;
   refreshWorkspace: () => Promise<void>;
+  logout: () => Promise<void>;
   toggleWatchlist: (productId: string, defaultBuyCost?: number) => void;
   updateWatchlistEntry: (
     productId: string,
@@ -105,19 +143,36 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setUser(data.user);
       setWorkspace(data.workspace);
       setUnlockQuota(data.unlockQuota ?? DEFAULT_UNLOCK_QUOTA);
-      setState((prev) => ({
-        ...prev,
-        watchlist: data.watchlist ?? [],
-        simulations: data.simulations ?? [],
-        unlockedSupplierIds: data.unlockedSupplierIds ?? [],
-        defaultTaxRegime: data.defaultTaxRegime ?? "simples",
-        defaultTaxRatePct: data.defaultTaxRatePct ?? 6,
-      }));
+      if (data.authenticated) {
+        setState((prev) => ({
+          ...prev,
+          watchlist: data.watchlist ?? [],
+          simulations: data.simulations ?? [],
+          unlockedSupplierIds: data.unlockedSupplierIds ?? [],
+          defaultTaxRegime: data.defaultTaxRegime ?? "simples",
+          defaultTaxRatePct: data.defaultTaxRatePct ?? 6,
+        }));
+      } else {
+        setState(loadGuestState());
+      }
     } catch {
-      // Keep current state if network is temporarily unavailable
+      // Keep local guest state isolated if network is temporarily unavailable
+      setState(loadGuestState());
     } finally {
       setHydrated(true);
     }
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // Proceed to refresh state
+    }
+    setAuthenticated(false);
+    setUser(null);
+    setWorkspace(null);
+    setState(loadGuestState());
   }, []);
 
   useEffect(() => {
@@ -130,29 +185,31 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         (w) => w.productId === productId,
       );
 
-      // Optimistic update for < 100ms feedback
+      // Persist locally for unauthenticated guests (never shared across users)
       setState((prev) => {
-        if (currentlyWatched) {
-          return {
-            ...prev,
-            watchlist: prev.watchlist.filter((w) => w.productId !== productId),
-          };
-        }
-        const today = new Date().toLocaleDateString("pt-BR");
-        return {
-          ...prev,
-          watchlist: [
-            {
-              productId,
-              addedAt: today,
-              targetBuyCost: defaultBuyCost,
-              alertDropPct: 5,
-              notes: "",
-            },
-            ...prev.watchlist,
-          ],
-        };
+        const next: PersistedState = currentlyWatched
+          ? {
+              ...prev,
+              watchlist: prev.watchlist.filter((w) => w.productId !== productId),
+            }
+          : {
+              ...prev,
+              watchlist: [
+                {
+                  productId,
+                  addedAt: new Date().toLocaleDateString("pt-BR"),
+                  targetBuyCost: defaultBuyCost,
+                  alertDropPct: 5,
+                  notes: "",
+                },
+                ...prev.watchlist,
+              ],
+            };
+        if (!authenticated) saveGuestState(next);
+        return next;
       });
+
+      if (!authenticated) return;
 
       if (currentlyWatched) {
         void fetch(`/api/watchlist/${encodeURIComponent(productId)}`, {
@@ -177,17 +234,23 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           .catch(() => void refreshWorkspace());
       }
     },
-    [state.watchlist, refreshWorkspace],
+    [state.watchlist, authenticated, refreshWorkspace],
   );
 
   const updateWatchlistEntry = useCallback(
     (productId: string, patch: Partial<Omit<WatchlistEntry, "productId">>) => {
-      setState((prev) => ({
-        ...prev,
-        watchlist: prev.watchlist.map((item) =>
-          item.productId === productId ? { ...item, ...patch } : item,
-        ),
-      }));
+      setState((prev) => {
+        const next: PersistedState = {
+          ...prev,
+          watchlist: prev.watchlist.map((item) =>
+            item.productId === productId ? { ...item, ...patch } : item,
+          ),
+        };
+        if (!authenticated) saveGuestState(next);
+        return next;
+      });
+
+      if (!authenticated) return;
 
       void fetch(`/api/watchlist/${encodeURIComponent(productId)}`, {
         method: "PATCH",
@@ -195,7 +258,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify(patch),
       }).catch(() => void refreshWorkspace());
     },
-    [refreshWorkspace],
+    [authenticated, refreshWorkspace],
   );
 
   const isWatched = useCallback(
@@ -218,10 +281,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         createdAt,
       };
 
-      setState((prev) => ({
-        ...prev,
-        simulations: [optimisticEntry, ...prev.simulations].slice(0, 50),
-      }));
+      setState((prev) => {
+        const next: PersistedState = {
+          ...prev,
+          simulations: [optimisticEntry, ...prev.simulations].slice(0, 50),
+        };
+        if (!authenticated) saveGuestState(next);
+        return next;
+      });
+
+      if (!authenticated) return;
 
       void fetch("/api/simulations", {
         method: "POST",
@@ -247,21 +316,27 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         })
         .catch(() => void refreshWorkspace());
     },
-    [refreshWorkspace],
+    [authenticated, refreshWorkspace],
   );
 
   const deleteSimulation = useCallback(
     (id: string) => {
-      setState((prev) => ({
-        ...prev,
-        simulations: prev.simulations.filter((s) => s.id !== id),
-      }));
+      setState((prev) => {
+        const next: PersistedState = {
+          ...prev,
+          simulations: prev.simulations.filter((s) => s.id !== id),
+        };
+        if (!authenticated) saveGuestState(next);
+        return next;
+      });
+
+      if (!authenticated) return;
 
       void fetch(`/api/simulations/${encodeURIComponent(id)}`, {
         method: "DELETE",
       }).catch(() => void refreshWorkspace());
     },
-    [refreshWorkspace],
+    [authenticated, refreshWorkspace],
   );
 
   const unlockSupplier = useCallback(
@@ -273,10 +348,16 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
 
-      setState((prev) => ({
-        ...prev,
-        unlockedSupplierIds: [...prev.unlockedSupplierIds, supplierId],
-      }));
+      setState((prev) => {
+        const next: PersistedState = {
+          ...prev,
+          unlockedSupplierIds: [...prev.unlockedSupplierIds, supplierId],
+        };
+        if (!authenticated) saveGuestState(next);
+        return next;
+      });
+
+      if (!authenticated) return true;
 
       void fetch(`/api/suppliers/${encodeURIComponent(supplierId)}/unlock`, {
         method: "POST",
@@ -290,7 +371,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
       return true;
     },
-    [state.unlockedSupplierIds, unlockQuota, refreshWorkspace],
+    [state.unlockedSupplierIds, unlockQuota, authenticated, refreshWorkspace],
   );
 
   const isSupplierUnlocked = useCallback(
@@ -351,11 +432,17 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const setDefaultTax = useCallback(
     (regime: TaxRegime, ratePct: number) => {
-      setState((prev) => ({
-        ...prev,
-        defaultTaxRegime: regime,
-        defaultTaxRatePct: ratePct,
-      }));
+      setState((prev) => {
+        const next: PersistedState = {
+          ...prev,
+          defaultTaxRegime: regime,
+          defaultTaxRatePct: ratePct,
+        };
+        if (!authenticated) saveGuestState(next);
+        return next;
+      });
+
+      if (!authenticated) return;
 
       void fetch("/api/workspace/preferences", {
         method: "PATCH",
@@ -366,7 +453,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         }),
       }).catch(() => void refreshWorkspace());
     },
-    [refreshWorkspace],
+    [authenticated, refreshWorkspace],
   );
 
   const value = useMemo<WorkspaceContextValue>(
@@ -378,6 +465,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       workspace,
       unlockQuota,
       refreshWorkspace,
+      logout,
       toggleWatchlist,
       updateWatchlistEntry,
       isWatched,
@@ -396,6 +484,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       workspace,
       unlockQuota,
       refreshWorkspace,
+      logout,
       toggleWatchlist,
       updateWatchlistEntry,
       isWatched,

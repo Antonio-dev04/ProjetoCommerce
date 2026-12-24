@@ -2,12 +2,12 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { workspaces } from "@/db/schema";
 import { handleApiError, ok } from "@/lib/api-utils";
-import { resolveWorkspaceContext } from "@/lib/auth";
+import { requireSession } from "@/lib/auth";
 import { workspacePreferencesSchema } from "@/lib/validation";
 
 export async function PATCH(request: Request) {
   try {
-    const ctx = await resolveWorkspaceContext();
+    const ctx = await requireSession();
     const body = await request.json();
     const data = workspacePreferencesSchema.parse(body);
 

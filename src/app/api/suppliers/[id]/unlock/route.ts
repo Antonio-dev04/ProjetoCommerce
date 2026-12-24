@@ -8,7 +8,7 @@ import {
   newId,
   ok,
 } from "@/lib/api-utils";
-import { resolveWorkspaceContext } from "@/lib/auth";
+import { requireSession } from "@/lib/auth";
 
 export async function POST(
   _request: Request,
@@ -16,7 +16,7 @@ export async function POST(
 ) {
   try {
     const { id: supplierId } = await context.params;
-    const ctx = await resolveWorkspaceContext();
+    const ctx = await requireSession();
     const db = getDb();
 
     const [supplier] = await db

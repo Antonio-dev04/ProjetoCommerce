@@ -7,14 +7,17 @@ import {
   newId,
   ok,
 } from "@/lib/api-utils";
-import { resolveWorkspaceContext } from "@/lib/auth";
+import { getCurrentSession, requireSession } from "@/lib/auth";
 import { calculateMargin } from "@/lib/margin-engine";
 import { createSimulationSchema } from "@/lib/validation";
 
 export async function GET() {
   try {
-    const ctx = await resolveWorkspaceContext();
-    const state = await getWorkspaceStateFromDb(ctx.workspace.id);
+    const session = await getCurrentSession();
+    if (!session) {
+      return ok({ items: [] });
+    }
+    const state = await getWorkspaceStateFromDb(session.workspace.id);
     return ok({ items: state.simulations });
   } catch (error) {
     return handleApiError(error);
@@ -23,7 +26,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const ctx = await resolveWorkspaceContext();
+    const ctx = await requireSession();
     const body = await request.json();
     const data = createSimulationSchema.parse(body);
 

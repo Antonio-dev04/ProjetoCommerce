@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { watchlistItems } from "@/db/schema";
 import { AppError, handleApiError, ok } from "@/lib/api-utils";
-import { resolveWorkspaceContext } from "@/lib/auth";
+import { requireSession } from "@/lib/auth";
 import { watchlistPatchSchema } from "@/lib/validation";
 
 export async function PATCH(
@@ -11,7 +11,7 @@ export async function PATCH(
 ) {
   try {
     const { productId } = await context.params;
-    const ctx = await resolveWorkspaceContext();
+    const ctx = await requireSession();
     const body = await request.json();
     const data = watchlistPatchSchema.parse(body);
 
@@ -63,7 +63,7 @@ export async function DELETE(
 ) {
   try {
     const { productId } = await context.params;
-    const ctx = await resolveWorkspaceContext();
+    const ctx = await requireSession();
     const db = getDb();
 
     await db

@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { marginSimulations } from "@/db/schema";
 import { handleApiError, ok } from "@/lib/api-utils";
-import { resolveWorkspaceContext } from "@/lib/auth";
+import { requireSession } from "@/lib/auth";
 
 export async function DELETE(
   _request: Request,
@@ -10,7 +10,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await context.params;
-    const ctx = await resolveWorkspaceContext();
+    const ctx = await requireSession();
     const db = getDb();
 
     await db

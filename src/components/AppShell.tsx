@@ -9,6 +9,8 @@ import {
   Compass,
   Factory,
   LayoutDashboard,
+  LogIn,
+  LogOut,
   Menu,
   X,
 } from "lucide-react";
@@ -38,8 +40,16 @@ const NAV_ITEMS: NavItem[] = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { watchlist, simulations, unlockedSupplierIds, unlockQuota } =
-    useWorkspace();
+  const {
+    watchlist,
+    simulations,
+    unlockedSupplierIds,
+    unlockQuota,
+    authenticated,
+    user,
+    workspace,
+    logout,
+  } = useWorkspace();
 
   const savedCount = watchlist.length + simulations.length;
   const quotaPct = Math.min(
@@ -132,13 +142,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               })}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setMobileOpen(false)}
-              className="pc-pressable w-full min-h-[44px] rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold cursor-pointer"
-            >
-              Fechar menu
-            </button>
+            <div className="space-y-2">
+              {authenticated && user ? (
+                <div className="rounded-xl bg-white/[0.06] border border-white/10 p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white truncate">
+                      {user.name}
+                    </div>
+                    <div className="text-[11px] text-violet-300/80 truncate">
+                      {workspace?.name ?? user.email}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void logout();
+                      setMobileOpen(false);
+                    }}
+                    className="pc-pressable inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-violet-100 cursor-pointer"
+                    aria-label="Sair da conta"
+                  >
+                    <LogOut className="h-4 w-4" />
+                  </button>
+                </div>
+              ) : (
+                <Link
+                  href="/login"
+                  onClick={() => setMobileOpen(false)}
+                  className="pc-pressable w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-yellow-400 hover:bg-yellow-300 text-[#1e1136] text-xs font-bold"
+                >
+                  <LogIn className="h-4 w-4" />
+                  Entrar / Criar conta
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => setMobileOpen(false)}
+                className="pc-pressable w-full min-h-[40px] rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold cursor-pointer"
+              >
+                Fechar menu
+              </button>
+            </div>
           </nav>
         </FocusStage>
       </div>
@@ -202,29 +246,60 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        {/* Plan / Quota Footer — concise */}
-        <div className="p-4 border-t border-white/10">
-          <div className="rounded-xl bg-white/[0.06] border border-white/10 p-3.5">
-            <div className="flex items-center justify-between text-xs font-medium text-violet-100">
-              <span>Starter</span>
-              <span className="text-yellow-300 font-bold tabular-nums">
-                {unlockedSupplierIds.length}/{unlockQuota}
-              </span>
+        {/* Account & Plan / Quota Footer */}
+        <div className="p-4 border-t border-white/10 space-y-2.5">
+          {authenticated && user ? (
+            <div className="rounded-xl bg-white/[0.06] border border-white/10 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white truncate">
+                    {user.name}
+                  </div>
+                  <div className="text-[11px] text-violet-300/80 truncate">
+                    {workspace?.name ?? user.email}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  title="Sair da conta"
+                  className="pc-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-violet-100 cursor-pointer"
+                  aria-label="Sair da conta"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="flex items-center justify-between text-[11px] font-medium text-violet-100 pt-1 border-t border-white/10">
+                <span className="capitalize">{workspace?.plan ?? "starter"}</span>
+                <span className="text-yellow-300 font-bold tabular-nums">
+                  {unlockedSupplierIds.length}/{unlockQuota}
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-yellow-400 transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  style={{ width: `${quotaPct}%` }}
+                />
+              </div>
             </div>
-            <div className="mt-2 h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-yellow-400 transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                style={{ width: `${quotaPct}%` }}
-              />
+          ) : (
+            <div className="rounded-xl bg-white/[0.06] border border-white/10 p-3 space-y-2.5">
+              <div className="flex items-center justify-between text-[11px] text-violet-200/90">
+                <span>Modo local</span>
+                <span className="inline-flex items-center gap-1 text-amber-300 font-medium">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                  Visitante
+                </span>
+              </div>
+              <Link
+                href="/login"
+                className="pc-pressable w-full min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-300 text-[#1e1136] text-xs font-bold"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                Entrar / Criar conta
+              </Link>
             </div>
-            <div className="mt-2 flex items-center justify-between text-[11px] text-violet-300/80">
-              <span>Créditos do mês</span>
-              <span className="inline-flex items-center gap-1 text-emerald-300 font-medium">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                Ativo
-              </span>
-            </div>
-          </div>
+          )}
         </div>
       </aside>
 
