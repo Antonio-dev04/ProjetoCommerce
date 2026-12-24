@@ -258,6 +258,53 @@ function shortDayMonth(date = new Date()) {
   return `${day}/${month}`;
 }
 
+const GENERIC_TREND_BLACKLIST = [
+  "ofertas",
+  "oferta",
+  "entrega rapida",
+  "frete gratis",
+  "presentes",
+  "presente",
+  "promocao",
+  "black friday",
+  "cupom",
+  "desconto",
+];
+
+function isRealProductKeyword(keyword: string) {
+  const norm = keyword
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  if (norm.length < 3) return false;
+  return !GENERIC_TREND_BLACKLIST.some(
+    (bad) => norm === bad || norm.startsWith(`${bad} `) || norm.endsWith(` ${bad}`),
+  );
+}
+
+interface MlCatalogProduct {
+  id: string;
+  name?: string;
+  buy_box_winner?: {
+    item_id?: string;
+    price?: number;
+    listing_type_id?: string;
+    permalink?: string;
+  } | null;
+  permalink?: string;
+}
+
+interface MlProductItemsResponse {
+  results?: Array<{
+    item_id?: string;
+    price?: number;
+    listing_type_id?: string;
+    permalink?: string;
+  }>;
+  paging?: { total?: number };
+}
+
 interface MlTrend {
   keyword: string;
   url?: string;
@@ -310,13 +357,13 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
           const trends = (await trendsRes.json()) as MlTrend[];
           keywords = trends
             .map((t) => t.keyword?.trim())
-            .filter((k): k is string => Boolean(k))
+            .filter((k): k is string => Boolean(k) && isRealProductKeyword(k))
             .slice(0, trendsPerCategory);
           diagnostics.push({
             categoryId: cat.categoryId,
             step: "trends",
             status: trendsRes.status,
-            detail: `${keywords.length} keywords`,
+            detail: `${keywords.length} keywords: ${keywords.join(", ")}`,
           });
         } else {
           diagnostics.push({
@@ -369,12 +416,12 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
           });
           console.warn("[ML_SEARCH_SKIPPED]", keyword, searchRes.status, errBody);
 
-          // Fallback: official Catalog Products Search endpoint
+          // Fallback: official Catalog Products Search + Product detail/items
           const prodParams = new URLSearchParams({
             status: "active",
             site_id: "MLB",
             q: keyword,
-            limit: "10",
+            limit: "5",
           });
           const prodRes = await fetch(
             `${ML_API_BASE}/products/search?${prodParams.toString()}`,
@@ -382,23 +429,88 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
           );
           if (prodRes.ok) {
             const prodData = (await prodRes.json()) as {
-              results?: Array<{ id: string; name?: string; buy_box_winner?: { price?: number; permalink?: string } }>;
+              results?: MlCatalogProduct[];
               paging?: { total?: number };
             };
-            totalResults = prodData.paging?.total ?? (prodData.results?.length ?? 0);
-            results = (prodData.results ?? [])
-              .filter((r) => typeof r.buy_box_winner?.price === "number" && (r.buy_box_winner?.price ?? 0) > 0)
-              .map((r) => ({
-                id: r.id,
-                title: r.name ?? keyword,
-                price: r.buy_box_winner?.price ?? 0,
-                permalink: r.buy_box_winner?.permalink,
-              }));
+            const catalogItems = prodData.results ?? [];
+            totalResults = prodData.paging?.total ?? catalogItems.length;
+
+            // Fetch real prices from /products/{id} and /products/{id}/items for top 3 catalog hits
+            for (const item of catalogItems.slice(0, 3)) {
+              if (
+                typeof item.buy_box_winner?.price === "number" &&
+                item.buy_box_winner.price > 0
+              ) {
+                results.push({
+                  id: item.buy_box_winner.item_id ?? item.id,
+                  title: item.name ?? keyword,
+                  price: item.buy_box_winner.price,
+                  permalink: item.buy_box_winner.permalink ?? item.permalink,
+                  listing_type_id: item.buy_box_winner.listing_type_id,
+                });
+                continue;
+              }
+
+              try {
+                const detailRes = await fetch(`${ML_API_BASE}/products/${item.id}`, {
+                  headers: authHeaders,
+                  cache: "no-store",
+                });
+                if (detailRes.ok) {
+                  const detail = (await detailRes.json()) as MlCatalogProduct;
+                  if (
+                    typeof detail.buy_box_winner?.price === "number" &&
+                    detail.buy_box_winner.price > 0
+                  ) {
+                    results.push({
+                      id: detail.buy_box_winner.item_id ?? item.id,
+                      title: detail.name ?? item.name ?? keyword,
+                      price: detail.buy_box_winner.price,
+                      permalink:
+                        detail.buy_box_winner.permalink ??
+                        detail.permalink ??
+                        item.permalink,
+                      listing_type_id: detail.buy_box_winner.listing_type_id,
+                    });
+                    continue;
+                  }
+                }
+
+                const itemsRes = await fetch(
+                  `${ML_API_BASE}/products/${item.id}/items?limit=5`,
+                  { headers: authHeaders, cache: "no-store" },
+                );
+                if (itemsRes.ok) {
+                  const itemsData = (await itemsRes.json()) as MlProductItemsResponse;
+                  for (const offer of itemsData.results ?? []) {
+                    if (typeof offer.price === "number" && offer.price > 0) {
+                      results.push({
+                        id: offer.item_id ?? item.id,
+                        title: item.name ?? keyword,
+                        price: offer.price,
+                        permalink: offer.permalink ?? item.permalink,
+                        listing_type_id: offer.listing_type_id,
+                      });
+                    }
+                  }
+                } else if (results.length === 0) {
+                  diagnostics.push({
+                    categoryId: cat.categoryId,
+                    step: `product_items:${item.id}`,
+                    status: itemsRes.status,
+                    detail: (await itemsRes.text()).slice(0, 140),
+                  });
+                }
+              } catch (err) {
+                console.warn("[ML_PRODUCT_DETAIL_ERR]", item.id, err);
+              }
+            }
+
             diagnostics.push({
               categoryId: cat.categoryId,
               step: `products_search:${keyword}`,
               status: prodRes.status,
-              detail: `${results.length} priced products (total ${totalResults})`,
+              detail: `${results.length} priced offers from ${catalogItems.length} catalog products (total ${totalResults})`,
             });
           } else {
             diagnostics.push({
