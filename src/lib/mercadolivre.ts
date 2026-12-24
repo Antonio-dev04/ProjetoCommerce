@@ -295,10 +295,12 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
 
     let itemsUpdated = 0;
     const syncedKeywords: Array<{ categoryId: CategoryId; keyword: string; avgPrice: number }> = [];
+    const diagnostics: Array<{ categoryId: CategoryId; step: string; status: number; detail?: string }> = [];
 
     for (const cat of CATEGORY_MAP) {
       let keywords: string[] = [];
 
+      // 1. Official Trends endpoint
       try {
         const trendsRes = await fetch(
           `${ML_API_BASE}/trends/MLB/${cat.mlCategoryId}`,
@@ -310,9 +312,28 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
             .map((t) => t.keyword?.trim())
             .filter((k): k is string => Boolean(k))
             .slice(0, trendsPerCategory);
+          diagnostics.push({
+            categoryId: cat.categoryId,
+            step: "trends",
+            status: trendsRes.status,
+            detail: `${keywords.length} keywords`,
+          });
+        } else {
+          diagnostics.push({
+            categoryId: cat.categoryId,
+            step: "trends",
+            status: trendsRes.status,
+            detail: (await trendsRes.text()).slice(0, 140),
+          });
         }
       } catch (err) {
         console.warn("[ML_TRENDS_FALLBACK]", cat.mlCategoryId, err);
+        diagnostics.push({
+          categoryId: cat.categoryId,
+          step: "trends",
+          status: 0,
+          detail: err instanceof Error ? err.message : "network error",
+        });
       }
 
       if (keywords.length === 0) {
@@ -329,15 +350,66 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
           { headers: authHeaders, cache: "no-store" },
         );
 
-        if (!searchRes.ok) {
-          console.warn("[ML_SEARCH_SKIPPED]", keyword, searchRes.status);
-          continue;
+        let results: MlSearchItem[] = [];
+        let totalResults = 0;
+
+        if (searchRes.ok) {
+          const payload = (await searchRes.json()) as MlSearchResponse;
+          results = (payload.results ?? []).filter(
+            (item) => typeof item.price === "number" && item.price > 0,
+          );
+          totalResults = payload.paging?.total ?? results.length;
+        } else {
+          const errBody = (await searchRes.text()).slice(0, 140);
+          diagnostics.push({
+            categoryId: cat.categoryId,
+            step: `search:${keyword}`,
+            status: searchRes.status,
+            detail: errBody,
+          });
+          console.warn("[ML_SEARCH_SKIPPED]", keyword, searchRes.status, errBody);
+
+          // Fallback: official Catalog Products Search endpoint
+          const prodParams = new URLSearchParams({
+            status: "active",
+            site_id: "MLB",
+            q: keyword,
+            limit: "10",
+          });
+          const prodRes = await fetch(
+            `${ML_API_BASE}/products/search?${prodParams.toString()}`,
+            { headers: authHeaders, cache: "no-store" },
+          );
+          if (prodRes.ok) {
+            const prodData = (await prodRes.json()) as {
+              results?: Array<{ id: string; name?: string; buy_box_winner?: { price?: number; permalink?: string } }>;
+              paging?: { total?: number };
+            };
+            totalResults = prodData.paging?.total ?? (prodData.results?.length ?? 0);
+            results = (prodData.results ?? [])
+              .filter((r) => typeof r.buy_box_winner?.price === "number" && (r.buy_box_winner?.price ?? 0) > 0)
+              .map((r) => ({
+                id: r.id,
+                title: r.name ?? keyword,
+                price: r.buy_box_winner?.price ?? 0,
+                permalink: r.buy_box_winner?.permalink,
+              }));
+            diagnostics.push({
+              categoryId: cat.categoryId,
+              step: `products_search:${keyword}`,
+              status: prodRes.status,
+              detail: `${results.length} priced products (total ${totalResults})`,
+            });
+          } else {
+            diagnostics.push({
+              categoryId: cat.categoryId,
+              step: `products_search:${keyword}`,
+              status: prodRes.status,
+              detail: (await prodRes.text()).slice(0, 140),
+            });
+          }
         }
 
-        const payload = (await searchRes.json()) as MlSearchResponse;
-        const results = (payload.results ?? []).filter(
-          (item) => typeof item.price === "number" && item.price > 0,
-        );
         if (results.length === 0) continue;
 
         const prices = results.map((r) => r.price).sort((a, b) => a - b);
@@ -346,7 +418,6 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
         const avgPrice = Number(
           (prices.reduce((acc, p) => acc + p, 0) / prices.length).toFixed(2),
         );
-        const totalResults = payload.paging?.total ?? results.length;
         const estimatedMonthlySales = results.reduce(
           (acc, r) => acc + Math.max(0, Math.round((r.sold_quantity ?? 0) * 0.25)),
           0,
@@ -480,6 +551,7 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
       status: "completed",
       itemsUpdated,
       syncedKeywords,
+      diagnostics,
       finishedAt: new Date().toISOString(),
     };
   } catch (error) {
