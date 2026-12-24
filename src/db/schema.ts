@@ -18,8 +18,8 @@ export const workspaces = pgTable("workspaces", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
-  plan: text("plan").notNull().default("starter"), // free | starter | pro | scale
-  monthlyUnlockQuota: integer("monthly_unlock_quota").notNull().default(30),
+  plan: text("plan").notNull().default("free"), // free | starter | pro | scale
+  monthlyUnlockQuota: integer("monthly_unlock_quota").notNull().default(3),
   defaultTaxRegime: text("default_tax_regime").notNull().default("simples"), // mei | simples | presumido
   defaultTaxRatePct: doublePrecision("default_tax_rate_pct").notNull().default(6),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

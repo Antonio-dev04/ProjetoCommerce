@@ -8,6 +8,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { PLAN_UNLOCK_QUOTAS } from "@/lib/plans";
 import type {
   SavedSimulation,
   SupplierReview,
@@ -15,7 +16,7 @@ import type {
   WatchlistEntry,
 } from "@/types/commerce";
 
-const DEFAULT_UNLOCK_QUOTA = 30;
+const DEFAULT_UNLOCK_QUOTA = PLAN_UNLOCK_QUOTAS.free;
 const GUEST_STORAGE_KEY = "pc_guest_state_v1";
 
 function loadGuestState(): PersistedState {

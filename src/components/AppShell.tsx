@@ -281,6 +281,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   style={{ width: `${quotaPct}%` }}
                 />
               </div>
+              <div className="text-[11px] text-violet-300/75">
+                Desbloqueios no mês
+              </div>
             </div>
           ) : (
             <div className="rounded-xl bg-white/[0.06] border border-white/10 p-3 space-y-2.5">

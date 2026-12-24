@@ -1,6 +1,7 @@
 import { getWorkspaceStateFromDb } from "@/db/queries";
 import { handleApiError, ok } from "@/lib/api-utils";
 import { getCurrentSession } from "@/lib/auth";
+import { PLAN_UNLOCK_QUOTAS } from "@/lib/plans";
 
 export async function GET() {
   try {
@@ -10,7 +11,7 @@ export async function GET() {
         authenticated: false,
         user: null,
         workspace: null,
-        unlockQuota: 30,
+        unlockQuota: PLAN_UNLOCK_QUOTAS.free,
         defaultTaxRegime: "simples",
         defaultTaxRatePct: 6,
         watchlist: [],

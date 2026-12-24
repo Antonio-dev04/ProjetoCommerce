@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { users, workspaces } from "@/db/schema";
 import { AppError, handleApiError, newId, ok } from "@/lib/api-utils";
 import { createSession, hashPassword, setSessionCookie } from "@/lib/auth";
+import { DEFAULT_SIGNUP_PLAN, PLAN_UNLOCK_QUOTAS } from "@/lib/plans";
 import { registerSchema } from "@/lib/validation";
 
 export async function POST(request: Request) {
@@ -34,13 +35,15 @@ export async function POST(request: Request) {
     const workspaceSlug = `${slugBase}-${workspaceId.slice(-6)}`;
     const workspaceName = data.workspaceName ?? `Loja de ${data.name}`;
 
+    const defaultQuota = PLAN_UNLOCK_QUOTAS[DEFAULT_SIGNUP_PLAN];
+
     await db.transaction(async (tx) => {
       await tx.insert(workspaces).values({
         id: workspaceId,
         name: workspaceName,
         slug: workspaceSlug,
-        plan: "starter",
-        monthlyUnlockQuota: 30,
+        plan: DEFAULT_SIGNUP_PLAN,
+        monthlyUnlockQuota: defaultQuota,
         defaultTaxRegime: "simples",
         defaultTaxRatePct: 6,
       });
@@ -65,8 +68,8 @@ export async function POST(request: Request) {
           id: workspaceId,
           name: workspaceName,
           slug: workspaceSlug,
-          plan: "starter",
-          monthlyUnlockQuota: 30,
+          plan: DEFAULT_SIGNUP_PLAN,
+          monthlyUnlockQuota: defaultQuota,
           defaultTaxRegime: "simples",
           defaultTaxRatePct: 6,
         },
