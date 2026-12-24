@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-utils";
+import { requireSession } from "@/lib/auth";
 import {
   buildMercadoLivreAuthUrl,
   generatePkcePair,
@@ -10,6 +11,7 @@ import {
 
 export async function GET() {
   try {
+    await requireSession();
     const state = randomBytes(16).toString("hex");
     const { codeVerifier, codeChallenge } = generatePkcePair();
     const authUrl = buildMercadoLivreAuthUrl(state, codeChallenge);
