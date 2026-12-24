@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
@@ -15,6 +16,7 @@ import {
 import type { CategoryId } from "@/types/commerce";
 
 export const ML_OAUTH_STATE_COOKIE = "pc_ml_state";
+export const ML_OAUTH_VERIFIER_COOKIE = "pc_ml_verifier";
 const ML_PROVIDER = "mercadolivre";
 const ML_AUTH_BASE = "https://auth.mercadolivre.com.br/authorization";
 const ML_API_BASE = "https://api.mercadolibre.com";
@@ -45,13 +47,24 @@ export function getMercadoLivreConfig() {
   return { clientId, clientSecret, redirectUri };
 }
 
-export function buildMercadoLivreAuthUrl(state: string) {
+export function generatePkcePair() {
+  const codeVerifier = randomBytes(32).toString("base64url");
+  const codeChallenge = createHash("sha256")
+    .update(codeVerifier)
+    .digest("base64url");
+  return { codeVerifier, codeChallenge };
+}
+
+export function buildMercadoLivreAuthUrl(state: string, codeChallenge?: string) {
   const { clientId, redirectUri } = getMercadoLivreConfig();
   const params = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
     redirect_uri: redirectUri,
     state,
+    ...(codeChallenge
+      ? { code_challenge: codeChallenge, code_challenge_method: "S256" }
+      : {}),
   });
   return `${ML_AUTH_BASE}?${params.toString()}`;
 }
@@ -113,7 +126,10 @@ async function saveConnection(token: MlTokenResponse, existingRefresh?: string |
   return { accountId, accountNickname: nickname, expiresAt };
 }
 
-export async function exchangeCodeForToken(code: string) {
+export async function exchangeCodeForToken(
+  code: string,
+  codeVerifier?: string,
+) {
   const { clientId, clientSecret, redirectUri } = getMercadoLivreConfig();
   const body = new URLSearchParams({
     grant_type: "authorization_code",
@@ -121,6 +137,7 @@ export async function exchangeCodeForToken(code: string) {
     client_secret: clientSecret,
     code,
     redirect_uri: redirectUri,
+    ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
   });
 
   const res = await fetch(`${ML_API_BASE}/oauth/token`, {

@@ -4,6 +4,7 @@ import { AppError, handleApiError } from "@/lib/api-utils";
 import {
   exchangeCodeForToken,
   ML_OAUTH_STATE_COOKIE,
+  ML_OAUTH_VERIFIER_COOKIE,
 } from "@/lib/mercadolivre";
 
 export async function GET(request: Request) {
@@ -31,6 +32,7 @@ export async function GET(request: Request) {
 
     const cookieStore = await cookies();
     const expectedState = cookieStore.get(ML_OAUTH_STATE_COOKIE)?.value;
+    const codeVerifier = cookieStore.get(ML_OAUTH_VERIFIER_COOKIE)?.value;
 
     if (!expectedState || expectedState !== state) {
       throw new AppError(
@@ -40,17 +42,19 @@ export async function GET(request: Request) {
       );
     }
 
-    await exchangeCodeForToken(code);
+    await exchangeCodeForToken(code, codeVerifier);
 
     const redirectUrl = new URL("/radar?ml=connected", url.origin);
     const response = NextResponse.redirect(redirectUrl);
-    response.cookies.set(ML_OAUTH_STATE_COOKIE, "", {
+    const clearOpts = {
       httpOnly: true,
-      sameSite: "lax",
+      sameSite: "lax" as const,
       secure: process.env.NODE_ENV === "production",
       path: "/",
       maxAge: 0,
-    });
+    };
+    response.cookies.set(ML_OAUTH_STATE_COOKIE, "", clearOpts);
+    response.cookies.set(ML_OAUTH_VERIFIER_COOKIE, "", clearOpts);
     return response;
   } catch (error) {
     return handleApiError(error);
