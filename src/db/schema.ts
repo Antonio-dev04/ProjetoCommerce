@@ -282,3 +282,14 @@ export const ingestionJobs = pgTable("ingestion_jobs", {
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
 });
+
+export const marketplaceConnections = pgTable("marketplace_connections", {
+  provider: text("provider").primaryKey(), // e.g. "mercadolivre"
+  accountId: text("account_id"),
+  accountNickname: text("account_nickname"),
+  accessToken: text("access_token").notNull(),
+  refreshToken: text("refresh_token"),
+  scope: text("scope").notNull().default(""),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

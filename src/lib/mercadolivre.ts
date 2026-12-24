@@ -1,0 +1,497 @@
+import { desc, eq } from "drizzle-orm";
+import { getDb } from "@/db";
+import {
+  canonicalProducts,
+  ingestionJobs,
+  marketplaceConnections,
+  marketplaceListings,
+  priceSnapshots,
+} from "@/db/schema";
+import {
+  AppError,
+  formatPtBrDateTime,
+  newId,
+} from "@/lib/api-utils";
+import type { CategoryId } from "@/types/commerce";
+
+export const ML_OAUTH_STATE_COOKIE = "pc_ml_state";
+const ML_PROVIDER = "mercadolivre";
+const ML_AUTH_BASE = "https://auth.mercadolivre.com.br/authorization";
+const ML_API_BASE = "https://api.mercadolibre.com";
+
+const CATEGORY_MAP: Array<{ categoryId: CategoryId; mlCategoryId: string; fallbackQuery: string }> = [
+  { categoryId: "casa-cozinha", mlCategoryId: "MLB1574", fallbackQuery: "utilidades cozinha" },
+  { categoryId: "eletronicos", mlCategoryId: "MLB1051", fallbackQuery: "carregador usb c" },
+  { categoryId: "beleza-saude", mlCategoryId: "MLB1246", fallbackQuery: "escova secadora" },
+  { categoryId: "pet-shop", mlCategoryId: "MLB1071", fallbackQuery: "bebedouro gatos" },
+  { categoryId: "ferramentas-auto", mlCategoryId: "MLB263532", fallbackQuery: "compressor ar portatil" },
+];
+
+export function getMercadoLivreConfig() {
+  const clientId = process.env.ML_CLIENT_ID?.trim();
+  const clientSecret = process.env.ML_CLIENT_SECRET?.trim();
+  const redirectUri =
+    process.env.ML_REDIRECT_URI?.trim() ||
+    "https://projetocommerce-rbzk.onrender.com/api/auth/mercadolivre/callback";
+
+  if (!clientId || !clientSecret) {
+    throw new AppError(
+      "Credenciais do Mercado Livre (ML_CLIENT_ID / ML_CLIENT_SECRET) não estão configuradas.",
+      500,
+      "ML_CONFIG_MISSING",
+    );
+  }
+
+  return { clientId, clientSecret, redirectUri };
+}
+
+export function buildMercadoLivreAuthUrl(state: string) {
+  const { clientId, redirectUri } = getMercadoLivreConfig();
+  const params = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    state,
+  });
+  return `${ML_AUTH_BASE}?${params.toString()}`;
+}
+
+interface MlTokenResponse {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  scope?: string;
+  user_id?: number;
+  refresh_token?: string;
+}
+
+async function fetchUserNickname(accessToken: string): Promise<string | null> {
+  try {
+    const res = await fetch(`${ML_API_BASE}/users/me`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { nickname?: string };
+    return data.nickname ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveConnection(token: MlTokenResponse, existingRefresh?: string | null) {
+  const db = getDb();
+  const expiresAt = new Date(Date.now() + Math.max(60, token.expires_in) * 1000);
+  const nickname = await fetchUserNickname(token.access_token);
+  const accountId = token.user_id ? String(token.user_id) : null;
+
+  await db
+    .insert(marketplaceConnections)
+    .values({
+      provider: ML_PROVIDER,
+      accountId,
+      accountNickname: nickname,
+      accessToken: token.access_token,
+      refreshToken: token.refresh_token ?? existingRefresh ?? null,
+      scope: token.scope ?? "",
+      expiresAt,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: marketplaceConnections.provider,
+      set: {
+        accountId: accountId ?? undefined,
+        accountNickname: nickname ?? undefined,
+        accessToken: token.access_token,
+        refreshToken: token.refresh_token ?? existingRefresh ?? null,
+        scope: token.scope ?? "",
+        expiresAt,
+        updatedAt: new Date(),
+      },
+    });
+
+  return { accountId, accountNickname: nickname, expiresAt };
+}
+
+export async function exchangeCodeForToken(code: string) {
+  const { clientId, clientSecret, redirectUri } = getMercadoLivreConfig();
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    client_id: clientId,
+    client_secret: clientSecret,
+    code,
+    redirect_uri: redirectUri,
+  });
+
+  const res = await fetch(`${ML_API_BASE}/oauth/token`, {
+    method: "POST",
+    headers: {
+      accept: "application/json",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body,
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    console.error("[ML_OAUTH_EXCHANGE_FAILED]", res.status, text);
+    throw new AppError(
+      "Falha ao trocar código OAuth pelo token do Mercado Livre.",
+      502,
+      "ML_OAUTH_FAILED",
+    );
+  }
+
+  const token = (await res.json()) as MlTokenResponse;
+  return saveConnection(token);
+}
+
+export async function getValidAccessToken(): Promise<string> {
+  const db = getDb();
+  const [conn] = await db
+    .select()
+    .from(marketplaceConnections)
+    .where(eq(marketplaceConnections.provider, ML_PROVIDER))
+    .limit(1);
+
+  if (!conn) {
+    throw new AppError(
+      "Conta do Mercado Livre ainda não conectada. Acesse /api/auth/mercadolivre/login para autorizar.",
+      401,
+      "ML_NOT_CONNECTED",
+    );
+  }
+
+  // Refresh if expiring in the next 2 minutes
+  if (conn.expiresAt.getTime() > Date.now() + 2 * 60 * 1000) {
+    return conn.accessToken;
+  }
+
+  if (!conn.refreshToken) {
+    throw new AppError(
+      "Token expirado e sem refresh_token. Reconecte em /api/auth/mercadolivre/login.",
+      401,
+      "ML_REFRESH_MISSING",
+    );
+  }
+
+  const { clientId, clientSecret } = getMercadoLivreConfig();
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    client_id: clientId,
+    client_secret: clientSecret,
+    refresh_token: conn.refreshToken,
+  });
+
+  const res = await fetch(`${ML_API_BASE}/oauth/token`, {
+    method: "POST",
+    headers: {
+      accept: "application/json",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body,
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    console.error("[ML_TOKEN_REFRESH_FAILED]", res.status, text);
+    throw new AppError(
+      "Não foi possível renovar o token do Mercado Livre. Reconecte sua conta.",
+      401,
+      "ML_REFRESH_FAILED",
+    );
+  }
+
+  const refreshed = (await res.json()) as MlTokenResponse;
+  await saveConnection(refreshed, conn.refreshToken);
+  return refreshed.access_token;
+}
+
+export async function getMercadoLivreStatus() {
+  const db = getDb();
+  const [conn] = await db
+    .select({
+      provider: marketplaceConnections.provider,
+      accountId: marketplaceConnections.accountId,
+      accountNickname: marketplaceConnections.accountNickname,
+      scope: marketplaceConnections.scope,
+      expiresAt: marketplaceConnections.expiresAt,
+      updatedAt: marketplaceConnections.updatedAt,
+    })
+    .from(marketplaceConnections)
+    .where(eq(marketplaceConnections.provider, ML_PROVIDER))
+    .limit(1);
+
+  const [lastJob] = await db
+    .select()
+    .from(ingestionJobs)
+    .where(eq(ingestionJobs.marketplace, ML_PROVIDER))
+    .orderBy(desc(ingestionJobs.startedAt))
+    .limit(1);
+
+  return {
+    configured: Boolean(process.env.ML_CLIENT_ID && process.env.ML_CLIENT_SECRET),
+    connected: Boolean(conn),
+    accountId: conn?.accountId ?? null,
+    accountNickname: conn?.accountNickname ?? null,
+    expiresAt: conn?.expiresAt ?? null,
+    updatedAt: conn?.updatedAt ?? null,
+    lastJob: lastJob ?? null,
+  };
+}
+
+function slugify(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+}
+
+function shortDayMonth(date = new Date()) {
+  const br = date.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  const [day, month] = br.split("/");
+  return `${day}/${month}`;
+}
+
+interface MlTrend {
+  keyword: string;
+  url?: string;
+}
+
+interface MlSearchItem {
+  id: string;
+  title: string;
+  price: number;
+  sold_quantity?: number;
+  permalink?: string;
+  listing_type_id?: string;
+}
+
+interface MlSearchResponse {
+  results?: MlSearchItem[];
+  paging?: { total?: number };
+}
+
+export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
+  const db = getDb();
+  const jobId = newId("job-ml");
+  await db.insert(ingestionJobs).values({
+    id: jobId,
+    marketplace: ML_PROVIDER,
+    status: "running",
+    itemsUpdated: 0,
+  });
+
+  try {
+    const accessToken = await getValidAccessToken();
+    const authHeaders = { Authorization: `Bearer ${accessToken}` };
+    const snapshotDate = shortDayMonth();
+    const updatedLabel = formatPtBrDateTime();
+
+    let itemsUpdated = 0;
+    const syncedKeywords: Array<{ categoryId: CategoryId; keyword: string; avgPrice: number }> = [];
+
+    for (const cat of CATEGORY_MAP) {
+      let keywords: string[] = [];
+
+      try {
+        const trendsRes = await fetch(
+          `${ML_API_BASE}/trends/MLB/${cat.mlCategoryId}`,
+          { headers: authHeaders, cache: "no-store" },
+        );
+        if (trendsRes.ok) {
+          const trends = (await trendsRes.json()) as MlTrend[];
+          keywords = trends
+            .map((t) => t.keyword?.trim())
+            .filter((k): k is string => Boolean(k))
+            .slice(0, trendsPerCategory);
+        }
+      } catch (err) {
+        console.warn("[ML_TRENDS_FALLBACK]", cat.mlCategoryId, err);
+      }
+
+      if (keywords.length === 0) {
+        keywords = [cat.fallbackQuery];
+      }
+
+      for (const keyword of keywords) {
+        const searchParams = new URLSearchParams({
+          q: keyword,
+          limit: "20",
+        });
+        const searchRes = await fetch(
+          `${ML_API_BASE}/sites/MLB/search?${searchParams.toString()}`,
+          { headers: authHeaders, cache: "no-store" },
+        );
+
+        if (!searchRes.ok) {
+          console.warn("[ML_SEARCH_SKIPPED]", keyword, searchRes.status);
+          continue;
+        }
+
+        const payload = (await searchRes.json()) as MlSearchResponse;
+        const results = (payload.results ?? []).filter(
+          (item) => typeof item.price === "number" && item.price > 0,
+        );
+        if (results.length === 0) continue;
+
+        const prices = results.map((r) => r.price).sort((a, b) => a - b);
+        const minPrice = Number(prices[0].toFixed(2));
+        const maxPrice = Number(prices[prices.length - 1].toFixed(2));
+        const avgPrice = Number(
+          (prices.reduce((acc, p) => acc + p, 0) / prices.length).toFixed(2),
+        );
+        const totalResults = payload.paging?.total ?? results.length;
+        const estimatedMonthlySales = results.reduce(
+          (acc, r) => acc + Math.max(0, Math.round((r.sold_quantity ?? 0) * 0.25)),
+          0,
+        );
+
+        const competition =
+          totalResults > 2000 ? "alta" : totalResults > 500 ? "media" : "baixa";
+        const opportunityScore = Math.min(
+          98,
+          Math.max(
+            55,
+            Math.round(
+              (competition === "baixa" ? 88 : competition === "media" ? 78 : 68) +
+                Math.min(10, results.length / 2),
+            ),
+          ),
+        );
+
+        const slug = slugify(keyword);
+        const productId = `prod-ml-${slug}`;
+        const displayName =
+          keyword.charAt(0).toUpperCase() + keyword.slice(1);
+        const tags = Array.from(
+          new Set(
+            slug
+              .split("-")
+              .filter((t) => t.length >= 3)
+              .slice(0, 6),
+          ),
+        );
+        const estimatedWholesaleCost = Number((avgPrice * 0.36).toFixed(2));
+        const referenceUrl =
+          results[0]?.permalink ||
+          `https://lista.mercadolivre.com.br/${encodeURIComponent(keyword)}`;
+        const defaultModality =
+          results[0]?.listing_type_id === "gold_pro" ? "ml_premium" : "ml_classico";
+
+        await db
+          .insert(canonicalProducts)
+          .values({
+            id: productId,
+            name: displayName,
+            ean: "",
+            categoryId: cat.categoryId,
+            tags,
+            primaryMarketplace: ML_PROVIDER,
+            trendStatus: "em_alta",
+            growth30dPct: competition === "baixa" ? 48 : 32,
+            opportunityScore,
+            competition,
+            avgSalePrice: avgPrice,
+            estimatedWholesaleCost,
+            estimatedWeightGrams: 500,
+            estimatedMonthlyDemand: Math.max(estimatedMonthlySales, 250),
+            summary: `Tendência coletada em tempo real via API oficial do Mercado Livre (${totalResults.toLocaleString("pt-BR")} anúncios encontrados).`,
+            lastUpdatedAt: updatedLabel,
+          })
+          .onConflictDoUpdate({
+            target: canonicalProducts.id,
+            set: {
+              avgSalePrice: avgPrice,
+              opportunityScore,
+              competition,
+              estimatedMonthlyDemand: Math.max(estimatedMonthlySales, 250),
+              lastUpdatedAt: updatedLabel,
+            },
+          });
+
+        await db
+          .insert(marketplaceListings)
+          .values({
+            id: `${productId}__${ML_PROVIDER}`,
+            productId,
+            marketplace: ML_PROVIDER,
+            minPrice,
+            avgPrice,
+            maxPrice,
+            activeSellers: Math.min(totalResults, 999),
+            estimatedMonthlySales: Math.max(estimatedMonthlySales, 120),
+            referenceUrl,
+            defaultModality,
+          })
+          .onConflictDoUpdate({
+            target: [
+              marketplaceListings.productId,
+              marketplaceListings.marketplace,
+            ],
+            set: {
+              minPrice,
+              avgPrice,
+              maxPrice,
+              activeSellers: Math.min(totalResults, 999),
+              estimatedMonthlySales: Math.max(estimatedMonthlySales, 120),
+              referenceUrl,
+              defaultModality,
+              updatedAt: new Date(),
+            },
+          });
+
+        const snapId = `${productId}__${snapshotDate.replace(/\//g, "-")}`;
+        await db
+          .insert(priceSnapshots)
+          .values({
+            id: snapId,
+            productId,
+            snapshotDate,
+            sortOrder: Math.floor(Date.now() / 86400000),
+            mlPrice: avgPrice,
+          })
+          .onConflictDoUpdate({
+            target: [priceSnapshots.productId, priceSnapshots.snapshotDate],
+            set: { mlPrice: avgPrice },
+          });
+
+        syncedKeywords.push({ categoryId: cat.categoryId, keyword: displayName, avgPrice });
+        itemsUpdated += 1;
+      }
+    }
+
+    await db
+      .update(ingestionJobs)
+      .set({
+        status: "completed",
+        itemsUpdated,
+        finishedAt: new Date(),
+      })
+      .where(eq(ingestionJobs.id, jobId));
+
+    return {
+      jobId,
+      status: "completed",
+      itemsUpdated,
+      syncedKeywords,
+      finishedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Erro desconhecido";
+    await db
+      .update(ingestionJobs)
+      .set({
+        status: "failed",
+        errorMessage: message,
+        finishedAt: new Date(),
+      })
+      .where(eq(ingestionJobs.id, jobId));
+    throw error;
+  }
+}
