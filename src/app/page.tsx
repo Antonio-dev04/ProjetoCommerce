@@ -367,18 +367,14 @@ export default function DashboardPage() {
                               : "Ver no ML"}
                           </div>
                         </div>
-                            Venda
-                          </div>
-                          <div className="text-sm font-bold text-stone-900 tabular-nums">
-                            {formatBRL(product.avgSalePrice)}
-                          </div>
-                        </div>
                         <div>
                           <div className="text-[11px] text-stone-500">
                             Custo
                           </div>
                           <div className="text-sm font-semibold text-stone-700 tabular-nums">
-                            {formatBRL(product.estimatedWholesaleCost)}
+                            {product.avgSalePrice > 0
+                              ? formatBRL(product.estimatedWholesaleCost)
+                              : "—"}
                           </div>
                         </div>
                         <div>
@@ -386,7 +382,9 @@ export default function DashboardPage() {
                             Lucro Est.
                           </div>
                           <div className="text-sm font-bold text-emerald-700 tabular-nums">
-                            {formatBRL(bestChannel.netProfit)}
+                            {product.avgSalePrice > 0
+                              ? formatBRL(bestChannel.netProfit)
+                              : "Simular"}
                           </div>
                         </div>
                       </div>
