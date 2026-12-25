@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
   Calculator,
@@ -21,6 +22,8 @@ import {
   compareAllChannels,
   formatBRL,
   formatPct,
+  MARKETPLACE_FEE_RULES,
+  type FeeRuleVersion,
 } from "@/lib/margin-engine";
 import { matchSuppliersForProduct } from "@/lib/sourcing";
 import { useWorkspace } from "@/context/WorkspaceContext";
@@ -43,7 +46,9 @@ import {
 } from "@/components/ui";
 import type {
   CategoryId,
+  ListingModality,
   MarketplaceId,
+  RadarProduct,
   Supplier,
   TrendStatus,
 } from "@/types/commerce";
@@ -63,8 +68,10 @@ const MARKETPLACE_TABS: { value: MarketplaceId | "all"; label: string }[] = [
 ];
 
 export default function RadarPage() {
+  const router = useRouter();
   const {
     hydrated,
+    authenticated,
     isWatched,
     toggleWatchlist,
     defaultTaxRegime,
@@ -82,17 +89,35 @@ export default function RadarPage() {
     null,
   );
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [products, setProducts] = useState<RadarProduct[]>(SEED_PRODUCTS);
+  const [feeRules, setFeeRules] = useState<
+    Record<ListingModality, FeeRuleVersion>
+  >(MARKETPLACE_FEE_RULES);
 
   useEffect(() => {
     let active = true;
-    fetch("/api/suppliers", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { items?: Supplier[] } | null) => {
-        if (active && data?.items) {
-          setSuppliers(data.items);
-        }
-      })
-      .catch(() => {});
+    Promise.all([
+      fetch("/api/suppliers", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+      fetch("/api/products?limit=100", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+      fetch("/api/fee-rules", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ]).then(([supData, prodData, feeData]) => {
+      if (!active) return;
+      if (supData?.items) {
+        setSuppliers(supData.items as Supplier[]);
+      }
+      if (Array.isArray(prodData?.items) && prodData.items.length > 0) {
+        setProducts(prodData.items as RadarProduct[]);
+      }
+      if (feeData?.rules) {
+        setFeeRules(feeData.rules as Record<ListingModality, FeeRuleVersion>);
+      }
+    });
     return () => {
       active = false;
     };
@@ -124,16 +149,20 @@ export default function RadarPage() {
   const items = useMemo(() => {
     const q = query.trim().toLowerCase();
 
-    return SEED_PRODUCTS.map((product) => {
-      const comparisons = compareAllChannels({
-        categoryId: product.categoryId,
-        salePrice: product.avgSalePrice,
-        unitCost: product.estimatedWholesaleCost,
-        packagingCost: 2.5,
-        taxRegime: defaultTaxRegime,
-        taxRatePct: defaultTaxRatePct,
-        adsAcosPct: 4,
-      });
+    return products
+      .map((product) => {
+        const comparisons = compareAllChannels(
+          {
+            categoryId: product.categoryId,
+            salePrice: product.avgSalePrice,
+            unitCost: product.estimatedWholesaleCost,
+            packagingCost: 2.5,
+            taxRegime: defaultTaxRegime,
+            taxRatePct: defaultTaxRatePct,
+            adsAcosPct: 4,
+          },
+          feeRules,
+        );
       const bestChannel = [...comparisons].sort(
         (a, b) => b.netProfit - a.netProfit,
       )[0];
@@ -192,12 +221,15 @@ export default function RadarPage() {
         return b.product.opportunityScore - a.product.opportunityScore;
       });
   }, [
+    products,
+    feeRules,
     query,
     marketplace,
     category,
     trend,
     priceRange,
     sortBy,
+    suppliers,
     defaultTaxRegime,
     defaultTaxRatePct,
   ]);
@@ -216,7 +248,7 @@ export default function RadarPage() {
         </div>
         <div className="text-xs text-stone-500 bg-white border border-stone-200 rounded-xl px-3.5 py-2 shrink-0 tabular-nums">
           <strong className="text-stone-800">{items.length}</strong> de{" "}
-          {SEED_PRODUCTS.length} produtos
+          {products.length} produtos
         </div>
       </div>
 
@@ -455,12 +487,16 @@ export default function RadarPage() {
                     </Link>
                     <LiquidHeartButton
                       active={watched}
-                      onToggle={() =>
+                      onToggle={() => {
+                        if (!authenticated) {
+                          router.push("/login");
+                          return;
+                        }
                         toggleWatchlist(
                           product.id,
                           product.estimatedWholesaleCost,
-                        )
-                      }
+                        );
+                      }}
                       title={
                         watched
                           ? "Remover da Watchlist"

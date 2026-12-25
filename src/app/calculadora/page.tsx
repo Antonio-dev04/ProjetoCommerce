@@ -1,8 +1,9 @@
 "use client";
 
 import React, { Suspense, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, Info, Save, Sparkles, Trophy } from "lucide-react";
+import { AlertCircle, Info, Lock, Save, Sparkles, Trophy } from "lucide-react";
 import { CATEGORIES, SEED_PRODUCTS, getProductById } from "@/data/seed";
 import {
   DEFAULT_TAX_RATES,
@@ -12,6 +13,7 @@ import {
   estimateAutoShipping,
   formatBRL,
   formatPct,
+  type FeeRuleVersion,
 } from "@/lib/margin-engine";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
@@ -27,7 +29,17 @@ import {
   SquashToggle,
   VelocitySlider,
 } from "@/components/ui";
-import type { CategoryId, ListingModality, TaxRegime } from "@/types/commerce";
+import type {
+  CategoryId,
+  ListingModality,
+  RadarProduct,
+  TaxRegime,
+} from "@/types/commerce";
+
+const GUEST_FREE_MODALITIES = new Set<ListingModality>([
+  "ml_classico",
+  "shopee_padrao",
+]);
 
 const MODALITIES: ListingModality[] = [
   "ml_classico",
@@ -86,11 +98,40 @@ function CalculadoraContent() {
   const searchParams = useSearchParams();
   const {
     hydrated,
+    authenticated,
     saveSimulation,
     defaultTaxRegime,
     defaultTaxRatePct,
     setDefaultTax,
   } = useWorkspace();
+
+  const [products, setProducts] = useState<RadarProduct[]>(SEED_PRODUCTS);
+  const [feeRules, setFeeRules] = useState<
+    Record<ListingModality, FeeRuleVersion>
+  >(MARKETPLACE_FEE_RULES);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetch("/api/products?limit=100", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+      fetch("/api/fee-rules", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ]).then(([prodData, feeData]) => {
+      if (!active) return;
+      if (Array.isArray(prodData?.items) && prodData.items.length > 0) {
+        setProducts(prodData.items as RadarProduct[]);
+      }
+      if (feeData?.rules) {
+        setFeeRules(feeData.rules as Record<ListingModality, FeeRuleVersion>);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [selectedProductId, setSelectedProductId] = useState<string>("");
   const [productName, setProductName] = useState(
@@ -108,12 +149,14 @@ function CalculadoraContent() {
   const [adsAcosPct, setAdsAcosPct] = useState<number>(4);
   const [targetMarginPct, setTargetMarginPct] = useState<number>(20);
 
-  // Sync query params (?produto=...&custo=...)
+  // Sync query params (?produto=...&custo=...) — requires login
   useEffect(() => {
+    if (!authenticated) return;
     const prodId = searchParams.get("produto");
     const customCost = searchParams.get("custo");
     if (prodId) {
-      const prod = getProductById(prodId);
+      const prod =
+        products.find((p) => p.id === prodId) ?? getProductById(prodId);
       if (prod) {
         setSelectedProductId(prod.id);
         setProductName(prod.name);
@@ -132,11 +175,18 @@ function CalculadoraContent() {
         }
       }
     }
-  }, [searchParams]);
+  }, [searchParams, authenticated, products]);
+
+  useEffect(() => {
+    if (!authenticated && !GUEST_FREE_MODALITIES.has(modality)) {
+      setModality("ml_classico");
+    }
+  }, [authenticated, modality]);
 
   const handleSelectSeedProduct = (prodId: string) => {
     setSelectedProductId(prodId);
-    const prod = getProductById(prodId);
+    const prod =
+      products.find((p) => p.id === prodId) ?? getProductById(prodId);
     if (!prod) return;
     setProductName(prod.name);
     setCategoryId(prod.categoryId);
@@ -158,7 +208,7 @@ function CalculadoraContent() {
   };
 
   const autoShippingPreview = estimateAutoShipping(modality, salePrice);
-  const activeRule = MARKETPLACE_FEE_RULES[modality];
+  const activeRule = feeRules[modality] ?? MARKETPLACE_FEE_RULES[modality];
 
   const inputPayload = useMemo(
     () => ({
@@ -189,20 +239,26 @@ function CalculadoraContent() {
     ],
   );
 
-  const result = useMemo(() => calculateMargin(inputPayload), [inputPayload]);
+  const result = useMemo(
+    () => calculateMargin(inputPayload, feeRules),
+    [inputPayload, feeRules],
+  );
 
   const comparison = useMemo(
     () =>
-      compareAllChannels({
-        categoryId,
-        salePrice,
-        unitCost,
-        packagingCost,
-        taxRegime,
-        taxRatePct,
-        adsAcosPct,
-        targetMarginPct,
-      }),
+      compareAllChannels(
+        {
+          categoryId,
+          salePrice,
+          unitCost,
+          packagingCost,
+          taxRegime,
+          taxRatePct,
+          adsAcosPct,
+          targetMarginPct,
+        },
+        feeRules,
+      ),
     [
       categoryId,
       salePrice,
@@ -212,6 +268,7 @@ function CalculadoraContent() {
       taxRatePct,
       adsAcosPct,
       targetMarginPct,
+      feeRules,
     ],
   );
 
@@ -279,13 +336,23 @@ function CalculadoraContent() {
             </p>
           </div>
 
-          <ConfirmPulseButton
-            onConfirm={handleSave}
-            idleLabel="Salvar Simulação"
-            confirmedLabel="Simulação salva!"
-            idleIcon={<Save className="h-4 w-4" />}
-            className="bg-stone-900 hover:bg-stone-800 text-white shrink-0"
-          />
+          {authenticated ? (
+            <ConfirmPulseButton
+              onConfirm={handleSave}
+              idleLabel="Salvar Simulação"
+              confirmedLabel="Simulação salva!"
+              idleIcon={<Save className="h-4 w-4" />}
+              className="bg-stone-900 hover:bg-stone-800 text-white shrink-0"
+            />
+          ) : (
+            <Link
+              href="/login"
+              className="pc-pressable inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2.5 rounded-xl bg-violet-700 hover:bg-violet-600 text-white text-xs font-semibold shrink-0"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Entrar para salvar
+            </Link>
+          )}
         </div>
 
         {/* Quick Load Product Bar */}
@@ -294,21 +361,36 @@ function CalculadoraContent() {
             <Sparkles className="h-4 w-4 text-violet-700" />
             Preencher com produto do Radar:
           </div>
-          <select
-            value={selectedProductId}
-            onChange={(e) => handleSelectSeedProduct(e.target.value)}
-            className="flex-1 px-3 py-2 text-xs font-medium rounded-xl border border-violet-200 bg-white text-stone-800"
-          >
-            <option value="">
-              Selecionar um produto em alta (opcional)...
-            </option>
-            {SEED_PRODUCTS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} — Venda {formatBRL(p.avgSalePrice)} / Atacado{" "}
-                {formatBRL(p.estimatedWholesaleCost)}
+          {authenticated ? (
+            <select
+              value={selectedProductId}
+              onChange={(e) => handleSelectSeedProduct(e.target.value)}
+              className="flex-1 px-3 py-2 text-xs font-medium rounded-xl border border-violet-200 bg-white text-stone-800"
+            >
+              <option value="">
+                Selecionar um produto em alta (opcional)...
               </option>
-            ))}
-          </select>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} — Venda {formatBRL(p.avgSalePrice)} / Atacado{" "}
+                  {formatBRL(p.estimatedWholesaleCost)}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="flex-1 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-stone-500">
+                Disponível para contas cadastradas (grátis).
+              </span>
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-700 hover:underline"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Entrar para carregar do Radar →
+              </Link>
+            </div>
+          )}
         </div>
 
         {/* Main 2-Column Layout */}
@@ -334,17 +416,38 @@ function CalculadoraContent() {
                 </label>
                 <select
                   value={modality}
-                  onChange={(e) =>
-                    setModality(e.target.value as ListingModality)
-                  }
+                  onChange={(e) => {
+                    const next = e.target.value as ListingModality;
+                    if (!authenticated && !GUEST_FREE_MODALITIES.has(next)) {
+                      return;
+                    }
+                    setModality(next);
+                  }}
                   className="w-full px-3 py-2 text-xs font-medium rounded-xl border border-stone-200 bg-white"
                 >
-                  {MODALITIES.map((m) => (
-                    <option key={m} value={m}>
-                      {MARKETPLACE_FEE_RULES[m].label}
-                    </option>
-                  ))}
+                  {MODALITIES.map((m) => {
+                    const locked =
+                      !authenticated && !GUEST_FREE_MODALITIES.has(m);
+                    return (
+                      <option key={m} value={m} disabled={locked}>
+                        {MARKETPLACE_FEE_RULES[m].label}
+                        {locked ? " 🔒 (Requer conta)" : ""}
+                      </option>
+                    );
+                  })}
                 </select>
+                {!authenticated && (
+                  <p className="text-[11px] text-stone-400 mt-1">
+                    Visitantes simulam ML Clássico e Shopee Padrão.{" "}
+                    <Link
+                      href="/login"
+                      className="text-violet-700 font-semibold hover:underline"
+                    >
+                      Crie sua conta grátis
+                    </Link>{" "}
+                    para liberar todos os 7 canais.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -720,6 +823,7 @@ function CalculadoraContent() {
             </p>
           </div>
 
+          <div className="relative">
           <RubberBandContainer>
             <table className="w-full min-w-[680px] text-left border-collapse text-xs">
               <thead>
@@ -751,12 +855,20 @@ function CalculadoraContent() {
                 {comparison.map((row) => {
                   const isBest = row.modality === bestChannelModality;
                   const isSelected = row.modality === modality;
+                  const isLockedRow =
+                    !authenticated && !GUEST_FREE_MODALITIES.has(row.modality);
                   return (
                     <tr
                       key={row.modality}
-                      onClick={() => setModality(row.modality)}
-                      className={`cursor-pointer transition-colors duration-75 ${
-                        isSelected ? "bg-violet-50/75" : "hover:bg-stone-50"
+                      onClick={() => {
+                        if (!isLockedRow) setModality(row.modality);
+                      }}
+                      className={`transition-colors duration-75 ${
+                        isLockedRow
+                          ? "blur-[4px] select-none pointer-events-none opacity-60"
+                          : isSelected
+                            ? "bg-violet-50/75 cursor-pointer"
+                            : "hover:bg-stone-50 cursor-pointer"
                       }`}
                     >
                       <td className="py-3 pr-4">
@@ -807,6 +919,28 @@ function CalculadoraContent() {
               </tbody>
             </table>
           </RubberBandContainer>
+
+          {!authenticated && (
+            <div className="mt-3 rounded-2xl border border-violet-200 bg-violet-50/95 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="text-xs font-bold text-violet-950">
+                  Crie sua conta grátis para comparar todos os 7 marketplaces
+                </div>
+                <p className="text-[11px] text-violet-800/80">
+                  Libere ML Premium, Shopee Frete Grátis, Amazon FBA/FBM, TikTok
+                  Shop, AliExpress, Shein e Temu lado a lado.
+                </p>
+              </div>
+              <Link
+                href="/login"
+                className="pc-pressable inline-flex items-center justify-center gap-1.5 min-h-[38px] px-4 py-2 rounded-xl bg-violet-700 hover:bg-violet-600 text-white text-xs font-semibold shrink-0"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Criar conta grátis
+              </Link>
+            </div>
+          )}
+          </div>
         </section>
       </div>
     </SkeletonHandoff>

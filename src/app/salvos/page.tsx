@@ -35,6 +35,7 @@ import {
 export default function SalvosPage() {
   const {
     hydrated,
+    authenticated,
     watchlist,
     toggleWatchlist,
     updateWatchlistEntry,
@@ -104,7 +105,23 @@ export default function SalvosPage() {
           </div>
         }
       >
-        {tab === "watchlist" ? (
+        {!authenticated ? (
+          <div className="bg-white rounded-2xl border border-violet-200 p-10 text-center space-y-3">
+            <h2 className="text-base font-bold text-stone-900">
+              Faça login para acessar seus Salvos
+            </h2>
+            <p className="text-xs text-stone-500 max-w-md mx-auto">
+              Sua Watchlist de produtos e simulações de margem ficam salvos na
+              sua conta para você acompanhar de qualquer dispositivo.
+            </p>
+            <Link
+              href="/login"
+              className="pc-pressable inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 rounded-xl bg-violet-700 hover:bg-violet-600 text-white text-xs font-semibold"
+            >
+              Entrar / Criar conta grátis
+            </Link>
+          </div>
+        ) : tab === "watchlist" ? (
           watchlist.length === 0 ? (
             <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-3">
               <p className="text-sm text-stone-600">

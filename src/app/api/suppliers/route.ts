@@ -18,10 +18,13 @@ export async function GET(request: Request) {
     const minRatingRaw = searchParams.get("minRating");
 
     const ctx = await resolveWorkspaceContext();
-    const wsState = await getWorkspaceStateFromDb(ctx.workspace.id);
-    const unlockedSet = new Set(wsState.unlockedSupplierIds);
+    const unlockedSet = ctx.authenticated
+      ? new Set((await getWorkspaceStateFromDb(ctx.workspace.id)).unlockedSupplierIds)
+      : new Set<string>();
 
-    let items = await listSuppliersFromDb(unlockedSet);
+    let items = await listSuppliersFromDb(unlockedSet, {
+      anonymize: !ctx.authenticated,
+    });
 
     if (q) {
       const trgmIds = await searchSupplierIdsByTrgm(q);
@@ -75,7 +78,7 @@ export async function GET(request: Request) {
     return ok({
       items,
       total: items.length,
-      unlockedCount: wsState.unlockedSupplierIds.length,
+      unlockedCount: unlockedSet.size,
       unlockQuota: ctx.workspace.monthlyUnlockQuota,
     });
   } catch (error) {

@@ -375,6 +375,28 @@ export default function FornecedoresPage() {
         </div>
       </div>
 
+      {/* Guest CTA Banner */}
+      {hydrated && !authenticated && (
+        <div className="rounded-2xl border border-violet-200 bg-violet-50/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="text-sm font-bold text-violet-950">
+              Crie sua conta grátis para acessar os fornecedores
+            </div>
+            <p className="text-xs text-violet-800/80">
+              Visitantes veem apenas o resumo anônimo. Faça login para liberar
+              nomes, CNPJs e contatos diretos de WhatsApp.
+            </p>
+          </div>
+          <Link
+            href="/login"
+            className="pc-pressable inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl bg-violet-700 hover:bg-violet-600 text-white text-xs font-semibold shrink-0"
+          >
+            <Lock className="h-3.5 w-3.5" />
+            Entrar / Criar conta
+          </Link>
+        </div>
+      )}
+
       {/* Filters */}
       <div className="bg-white rounded-2xl border border-stone-200 p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -811,24 +833,38 @@ export default function FornecedoresPage() {
 
               {/* Action Bar */}
               <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setExpandedSupplierId(isDetailsOpen ? null : supplier.id)
-                  }
-                  aria-expanded={isDetailsOpen}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-violet-700 hover:text-violet-900 cursor-pointer py-1"
-                >
-                  <span>{isDetailsOpen ? "Recolher" : "Detalhes"}</span>
-                  <ChevronDown
-                    className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                      isDetailsOpen ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
+                {authenticated ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedSupplierId(isDetailsOpen ? null : supplier.id)
+                    }
+                    aria-expanded={isDetailsOpen}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-violet-700 hover:text-violet-900 cursor-pointer py-1"
+                  >
+                    <span>{isDetailsOpen ? "Recolher" : "Detalhes"}</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                        isDetailsOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-stone-400">
+                    Dados completos após login
+                  </span>
+                )}
 
                 <div className="flex items-center gap-2">
-                  {unlocked ? (
+                  {!authenticated ? (
+                    <Link
+                      href="/login"
+                      className="pc-pressable inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-violet-700 hover:bg-violet-600 text-white text-xs font-semibold"
+                    >
+                      <Lock className="h-3.5 w-3.5" />
+                      Entrar para ver contato
+                    </Link>
+                  ) : unlocked ? (
                     <a
                       href={waUrl}
                       target="_blank"
@@ -847,11 +883,13 @@ export default function FornecedoresPage() {
                     />
                   )}
 
-                  <OriginAwareMenu
-                    align="right"
-                    triggerLabel={`Mais ações para ${supplier.name}`}
-                    items={menuItems}
-                  />
+                  {authenticated && (
+                    <OriginAwareMenu
+                      align="right"
+                      triggerLabel={`Mais ações para ${supplier.name}`}
+                      items={menuItems}
+                    />
+                  )}
                 </div>
               </div>
 

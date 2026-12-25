@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Bookmark,
@@ -37,8 +38,10 @@ import {
 } from "@/components/ui";
 
 export default function DashboardPage() {
+  const router = useRouter();
   const {
     hydrated,
+    authenticated,
     watchlist,
     simulations,
     isWatched,
@@ -369,12 +372,16 @@ export default function DashboardPage() {
                       </Link>
                       <LiquidHeartButton
                         active={watched}
-                        onToggle={() =>
+                        onToggle={() => {
+                          if (!authenticated) {
+                            router.push("/login");
+                            return;
+                          }
                           toggleWatchlist(
                             product.id,
                             product.estimatedWholesaleCost,
-                          )
-                        }
+                          );
+                        }}
                         title={
                           watched
                             ? "Remover da Watchlist"

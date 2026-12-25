@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Calculator,
@@ -50,6 +50,7 @@ import {
 
 export default function ProductDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
 
   const {
     authenticated,
@@ -272,9 +273,13 @@ export default function ProductDetailPage() {
                 showLabel
                 label="Monitorar"
                 activeLabel="Na Watchlist"
-                onToggle={() =>
-                  toggleWatchlist(product.id, product.estimatedWholesaleCost)
-                }
+                onToggle={() => {
+                  if (!authenticated) {
+                    router.push("/login");
+                    return;
+                  }
+                  toggleWatchlist(product.id, product.estimatedWholesaleCost);
+                }}
                 className="min-h-[42px]"
               />
               <MagneticButton
@@ -514,7 +519,15 @@ export default function ProductDetailPage() {
                     Simular com {formatBRL(simCost)}
                   </Link>
 
-                  {unlocked ? (
+                  {!authenticated ? (
+                    <Link
+                      href="/login"
+                      className="pc-pressable inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-xl bg-violet-700 hover:bg-violet-600 text-white text-xs font-semibold"
+                    >
+                      <Lock className="h-3.5 w-3.5" />
+                      Entrar para ver fornecedor
+                    </Link>
+                  ) : unlocked ? (
                     <a
                       href={waUrl}
                       target="_blank"

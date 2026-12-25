@@ -165,7 +165,11 @@ export async function getProductByIdFromDb(
 
 export async function listSuppliersFromDb(
   unlockedIds: Set<string>,
-  options?: { includeSuspended?: boolean; unmaskAll?: boolean },
+  options?: {
+    includeSuspended?: boolean;
+    unmaskAll?: boolean;
+    anonymize?: boolean;
+  },
 ): Promise<(Supplier & { contactUnlocked: boolean })[]> {
   const db = getDb();
   const [supplierRows, linkRows, productRows, reviewRows] = await Promise.all([
@@ -219,7 +223,41 @@ export async function listSuppliersFromDb(
     reviewsBySupplier.set(rev.supplierId, list);
   }
 
-  return supplierRows.map((s) => {
+  return supplierRows.map((s, idx) => {
+    if (options?.anonymize) {
+      const rawReviews = reviewsBySupplier.get(s.id) ?? [];
+      return {
+        id: s.id,
+        name: `Fornecedor Verificado #${idx + 1}`,
+        cnpj: "**.***.***/****-**",
+        cnpjVerified: s.cnpjVerified,
+        city: "",
+        state: s.state,
+        hub: "Polo verificado",
+        categories: s.categories,
+        tags: s.tags,
+        moqBRL: s.moqBRL,
+        moqUnits: s.moqUnits,
+        issuesNFe: s.issuesNFe,
+        shipsNationwide: s.shipsNationwide,
+        avgDispatchDays: s.avgDispatchDays,
+        whatsapp: "",
+        websiteUrl: "",
+        instagramHandle: "",
+        priceTier: s.priceTier as Supplier["priceTier"],
+        description:
+          "Crie sua conta grátis para ver os dados completos, CNPJ e liberar o contato deste fornecedor.",
+        productLinks: [],
+        reviews: rawReviews.map((rev) => ({
+          ...rev,
+          authorName: "Lojista verificado",
+          comment: "",
+        })),
+        contactUnlocked: false,
+        status: (s.status as Supplier["status"]) ?? "active",
+      };
+    }
+
     const isUnlocked = Boolean(options?.unmaskAll) || unlockedIds.has(s.id);
     return {
       id: s.id,

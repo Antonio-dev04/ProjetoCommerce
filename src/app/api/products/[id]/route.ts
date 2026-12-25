@@ -19,9 +19,12 @@ export async function GET(
     }
 
     const ctx = await resolveWorkspaceContext();
-    const state = await getWorkspaceStateFromDb(ctx.workspace.id);
-    const unlockedSet = new Set(state.unlockedSupplierIds);
-    const allSuppliers = await listSuppliersFromDb(unlockedSet);
+    const unlockedSet = ctx.authenticated
+      ? new Set((await getWorkspaceStateFromDb(ctx.workspace.id)).unlockedSupplierIds)
+      : new Set<string>();
+    const allSuppliers = await listSuppliersFromDb(unlockedSet, {
+      anonymize: !ctx.authenticated,
+    });
     const matchedSuppliers = matchSuppliersForProduct(product, allSuppliers);
 
     return ok({

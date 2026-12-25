@@ -107,20 +107,20 @@ interface WorkspaceContextValue extends PersistedState {
   unlockQuota: number;
   refreshWorkspace: () => Promise<void>;
   logout: () => Promise<void>;
-  toggleWatchlist: (productId: string, defaultBuyCost?: number) => void;
+  toggleWatchlist: (productId: string, defaultBuyCost?: number) => boolean;
   updateWatchlistEntry: (
     productId: string,
     patch: Partial<Omit<WatchlistEntry, "productId">>,
   ) => void;
   isWatched: (productId: string) => boolean;
-  saveSimulation: (sim: Omit<SavedSimulation, "id" | "createdAt">) => void;
+  saveSimulation: (sim: Omit<SavedSimulation, "id" | "createdAt">) => boolean;
   deleteSimulation: (id: string) => void;
   unlockSupplier: (supplierId: string) => Promise<UnlockSupplierResult>;
   isSupplierUnlocked: (supplierId: string) => boolean;
   addSupplierReview: (
     supplierId: string,
     review: Omit<SupplierReview, "id" | "createdAt">,
-  ) => void;
+  ) => boolean;
   setDefaultTax: (regime: TaxRegime, ratePct: number) => void;
 }
 
@@ -165,11 +165,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           defaultTaxRatePct: data.defaultTaxRatePct ?? 6,
         }));
       } else {
-        setState(loadGuestState());
+        setState(INITIAL_STATE);
       }
     } catch {
-      // Keep local guest state isolated if network is temporarily unavailable
-      setState(loadGuestState());
+      setState(INITIAL_STATE);
     } finally {
       setHydrated(true);
     }
@@ -184,7 +183,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     setAuthenticated(false);
     setUser(null);
     setWorkspace(null);
-    setState(loadGuestState());
+    setState(INITIAL_STATE);
   }, []);
 
   useEffect(() => {
@@ -192,36 +191,27 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [refreshWorkspace]);
 
   const toggleWatchlist = useCallback(
-    (productId: string, defaultBuyCost = 0) => {
+    (productId: string, defaultBuyCost = 0): boolean => {
+      if (!authenticated) return false;
       const currentlyWatched = state.watchlist.some(
         (w) => w.productId === productId,
       );
 
-      // Persist locally for unauthenticated guests (never shared across users)
-      setState((prev) => {
-        const next: PersistedState = currentlyWatched
-          ? {
-              ...prev,
-              watchlist: prev.watchlist.filter((w) => w.productId !== productId),
-            }
-          : {
-              ...prev,
-              watchlist: [
-                {
-                  productId,
-                  addedAt: new Date().toLocaleDateString("pt-BR"),
-                  targetBuyCost: defaultBuyCost,
-                  alertDropPct: 5,
-                  notes: "",
-                },
-                ...prev.watchlist,
-              ],
-            };
-        if (!authenticated) saveGuestState(next);
-        return next;
-      });
-
-      if (!authenticated) return;
+      setState((prev) => ({
+        ...prev,
+        watchlist: currentlyWatched
+          ? prev.watchlist.filter((w) => w.productId !== productId)
+          : [
+              {
+                productId,
+                addedAt: new Date().toLocaleDateString("pt-BR"),
+                targetBuyCost: defaultBuyCost,
+                alertDropPct: 5,
+                notes: "",
+              },
+              ...prev.watchlist,
+            ],
+      }));
 
       if (currentlyWatched) {
         void fetch(`/api/watchlist/${encodeURIComponent(productId)}`, {
@@ -245,6 +235,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           })
           .catch(() => void refreshWorkspace());
       }
+      return true;
     },
     [state.watchlist, authenticated, refreshWorkspace],
   );
@@ -280,7 +271,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const saveSimulation = useCallback(
-    (sim: Omit<SavedSimulation, "id" | "createdAt">) => {
+    (sim: Omit<SavedSimulation, "id" | "createdAt">): boolean => {
+      if (!authenticated) return false;
       const tempId = `sim-temp-${Date.now()}`;
       const now = new Date();
       const createdAt = `${now.toLocaleDateString("pt-BR")} ${now.toLocaleTimeString(
@@ -293,16 +285,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         createdAt,
       };
 
-      setState((prev) => {
-        const next: PersistedState = {
-          ...prev,
-          simulations: [optimisticEntry, ...prev.simulations].slice(0, 50),
-        };
-        if (!authenticated) saveGuestState(next);
-        return next;
-      });
-
-      if (!authenticated) return;
+      setState((prev) => ({
+        ...prev,
+        simulations: [optimisticEntry, ...prev.simulations].slice(0, 50),
+      }));
 
       void fetch("/api/simulations", {
         method: "POST",
@@ -327,6 +313,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
           }));
         })
         .catch(() => void refreshWorkspace());
+      return true;
     },
     [authenticated, refreshWorkspace],
   );
@@ -417,7 +404,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addSupplierReview = useCallback(
-    (supplierId: string, review: Omit<SupplierReview, "id" | "createdAt">) => {
+    (
+      supplierId: string,
+      review: Omit<SupplierReview, "id" | "createdAt">,
+    ): boolean => {
+      if (!authenticated) return false;
       const tempId = `rev-temp-${Date.now()}`;
       const optimisticEntry: SupplierReview = {
         ...review,
@@ -463,8 +454,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         .catch(() => {
           // Leave optimistic state visible until next reload
         });
+      return true;
     },
-    [],
+    [authenticated],
   );
 
   const setDefaultTax = useCallback(
