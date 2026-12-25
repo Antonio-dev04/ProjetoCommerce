@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -17,11 +17,8 @@ import {
   ShieldCheck,
   Star,
 } from "lucide-react";
-import {
-  SEED_SUPPLIERS,
-  getCategoryById,
-  getProductById,
-} from "@/data/seed";
+import { getCategoryById } from "@/data/seed";
+import type { RadarProduct } from "@/types/commerce";
 import {
   compareAllChannels,
   formatBRL,
@@ -32,7 +29,7 @@ import {
   buildWhatsappQuoteMessage,
   buildWhatsappUrl,
   getSupplierAverageRating,
-  matchSuppliersForProduct,
+  type MatchedSupplier,
 } from "@/lib/sourcing";
 import { useWorkspace } from "@/context/WorkspaceContext";
 import {
@@ -53,9 +50,9 @@ import {
 
 export default function ProductDetailPage() {
   const params = useParams<{ id: string }>();
-  const product = getProductById(params.id);
 
   const {
+    authenticated,
     isWatched,
     toggleWatchlist,
     isSupplierUnlocked,
@@ -65,17 +62,69 @@ export default function ProductDetailPage() {
     defaultTaxRatePct,
   } = useWorkspace();
 
+  const [product, setProduct] = useState<RadarProduct | null>(null);
+  const [rawMatchedSuppliers, setRawMatchedSuppliers] = useState<
+    MatchedSupplier[]
+  >([]);
+  const [loading, setLoading] = useState(true);
   const [eanCopied, setEanCopied] = useState(false);
   const [recentlyUnlockedId, setRecentlyUnlockedId] = useState<string | null>(
     null,
   );
+  const [unlockFeedback, setUnlockFeedback] = useState<{
+    supplierId: string;
+    message: string;
+    requiresAuth?: boolean;
+  } | null>(null);
 
-  const suppliersWithCustomReviews = useMemo(() => {
-    return SEED_SUPPLIERS.map((s) => ({
-      ...s,
-      reviews: [...(customReviews[s.id] ?? []), ...s.reviews],
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    fetch(`/api/products/${encodeURIComponent(params.id)}`, {
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            product?: RadarProduct;
+            matchedSuppliers?: MatchedSupplier[];
+          } | null,
+        ) => {
+          if (!active) return;
+          setProduct(data?.product ?? null);
+          setRawMatchedSuppliers(data?.matchedSuppliers ?? []);
+          setLoading(false);
+        },
+      )
+      .catch(() => {
+        if (!active) return;
+        setProduct(null);
+        setRawMatchedSuppliers([]);
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [params.id, authenticated]);
+
+  const matchedSuppliers = useMemo(() => {
+    return rawMatchedSuppliers.map((m) => ({
+      ...m,
+      supplier: {
+        ...m.supplier,
+        reviews: [...(customReviews[m.supplier.id] ?? []), ...m.supplier.reviews],
+      },
     }));
-  }, [customReviews]);
+  }, [rawMatchedSuppliers, customReviews]);
+
+  if (loading) {
+    return (
+      <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center text-sm text-stone-500">
+        Carregando detalhes do produto...
+      </div>
+    );
+  }
 
   if (!product) {
     return (
@@ -93,11 +142,6 @@ export default function ProductDetailPage() {
       </div>
     );
   }
-
-  const matchedSuppliers = matchSuppliersForProduct(
-    product,
-    suppliersWithCustomReviews,
-  );
   const externalShortcuts = buildExternalSearchShortcuts(product.name);
   const comparisons = compareAllChannels({
     categoryId: product.categoryId,
@@ -121,13 +165,38 @@ export default function ProductDetailPage() {
     window.setTimeout(() => setEanCopied(false), 1800);
   };
 
-  const handleUnlock = (supplierId: string) => {
-    const ok = unlockSupplier(supplierId);
-    if (ok) {
+  const handleUnlock = async (supplierId: string) => {
+    setUnlockFeedback(null);
+    const res = await unlockSupplier(supplierId);
+    if (res.ok) {
+      if (res.contact) {
+        setRawMatchedSuppliers((prev) =>
+          prev.map((m) =>
+            m.supplier.id === supplierId
+              ? {
+                  ...m,
+                  supplier: {
+                    ...m.supplier,
+                    whatsapp: res.contact!.whatsapp,
+                    websiteUrl: res.contact!.websiteUrl,
+                    instagramHandle: res.contact!.instagramHandle,
+                    contactUnlocked: true,
+                  },
+                }
+              : m,
+          ),
+        );
+      }
       setRecentlyUnlockedId(supplierId);
       window.setTimeout(() => {
         setRecentlyUnlockedId((curr) => (curr === supplierId ? null : curr));
       }, 1500);
+    } else {
+      setUnlockFeedback({
+        supplierId,
+        message: res.error || "Não foi possível liberar o contato.",
+        requiresAuth: res.requiresAuth,
+      });
     }
   };
 
@@ -350,7 +419,9 @@ export default function ProductDetailPage() {
         <div className="space-y-4">
           {matchedSuppliers.map((match) => {
             const { supplier } = match;
-            const unlocked = isSupplierUnlocked(supplier.id);
+            const unlocked =
+              Boolean(supplier.contactUnlocked) ||
+              isSupplierUnlocked(supplier.id);
             const justUnlocked = recentlyUnlockedId === supplier.id;
             const avgRating = getSupplierAverageRating(supplier);
             const quoteMsg = buildWhatsappQuoteMessage(
@@ -464,6 +535,19 @@ export default function ProductDetailPage() {
                     />
                   )}
                 </div>
+                {unlockFeedback?.supplierId === supplier.id && (
+                  <div className="w-full rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
+                    <span>{unlockFeedback.message}</span>
+                    {unlockFeedback.requiresAuth && (
+                      <Link
+                        href="/login"
+                        className="font-semibold text-violet-700 hover:underline shrink-0"
+                      >
+                        Fazer login →
+                      </Link>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}

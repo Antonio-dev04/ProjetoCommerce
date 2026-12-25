@@ -88,6 +88,17 @@ const INITIAL_STATE: PersistedState = {
   defaultTaxRatePct: 6,
 };
 
+export interface UnlockSupplierResult {
+  ok: boolean;
+  requiresAuth?: boolean;
+  error?: string;
+  contact?: {
+    whatsapp: string;
+    websiteUrl: string;
+    instagramHandle: string;
+  };
+}
+
 interface WorkspaceContextValue extends PersistedState {
   hydrated: boolean;
   authenticated: boolean;
@@ -104,7 +115,7 @@ interface WorkspaceContextValue extends PersistedState {
   isWatched: (productId: string) => boolean;
   saveSimulation: (sim: Omit<SavedSimulation, "id" | "createdAt">) => void;
   deleteSimulation: (id: string) => void;
-  unlockSupplier: (supplierId: string) => boolean;
+  unlockSupplier: (supplierId: string) => Promise<UnlockSupplierResult>;
   isSupplierUnlocked: (supplierId: string) => boolean;
   addSupplierReview: (
     supplierId: string,
@@ -341,36 +352,61 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const unlockSupplier = useCallback(
-    (supplierId: string): boolean => {
-      if (state.unlockedSupplierIds.includes(supplierId)) {
-        return true;
-      }
-      if (state.unlockedSupplierIds.length >= unlockQuota) {
-        return false;
-      }
-
-      setState((prev) => {
-        const next: PersistedState = {
-          ...prev,
-          unlockedSupplierIds: [...prev.unlockedSupplierIds, supplierId],
+    async (supplierId: string): Promise<UnlockSupplierResult> => {
+      if (!authenticated) {
+        return {
+          ok: false,
+          requiresAuth: true,
+          error: "Faça login para liberar contatos reais de fornecedores.",
         };
-        if (!authenticated) saveGuestState(next);
-        return next;
-      });
+      }
 
-      if (!authenticated) return true;
+      if (state.unlockedSupplierIds.includes(supplierId)) {
+        return { ok: true };
+      }
 
-      void fetch(`/api/suppliers/${encodeURIComponent(supplierId)}/unlock`, {
-        method: "POST",
-      })
-        .then(async (res) => {
-          if (!res.ok) {
+      if (state.unlockedSupplierIds.length >= unlockQuota) {
+        return {
+          ok: false,
+          error: "Cota mensal de desbloqueio de contatos atingida.",
+        };
+      }
+
+      try {
+        const res = await fetch(
+          `/api/suppliers/${encodeURIComponent(supplierId)}/unlock`,
+          { method: "POST" },
+        );
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          contact?: UnlockSupplierResult["contact"];
+        };
+
+        if (!res.ok) {
+          if (res.status !== 401) {
             await refreshWorkspace();
           }
-        })
-        .catch(() => void refreshWorkspace());
+          return {
+            ok: false,
+            requiresAuth: res.status === 401,
+            error: data.error || "Não foi possível liberar o contato.",
+          };
+        }
 
-      return true;
+        setState((prev) => ({
+          ...prev,
+          unlockedSupplierIds: prev.unlockedSupplierIds.includes(supplierId)
+            ? prev.unlockedSupplierIds
+            : [...prev.unlockedSupplierIds, supplierId],
+        }));
+
+        return { ok: true, contact: data.contact };
+      } catch {
+        return {
+          ok: false,
+          error: "Erro de conexão ao liberar o contato.",
+        };
+      }
     },
     [state.unlockedSupplierIds, unlockQuota, authenticated, refreshWorkspace],
   );

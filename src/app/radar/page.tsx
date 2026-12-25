@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -15,7 +15,6 @@ import {
 import {
   CATEGORIES,
   SEED_PRODUCTS,
-  SEED_SUPPLIERS,
   getCategoryById,
 } from "@/data/seed";
 import {
@@ -42,7 +41,12 @@ import {
   SkeletonBlock,
   SkeletonHandoff,
 } from "@/components/ui";
-import type { CategoryId, MarketplaceId, TrendStatus } from "@/types/commerce";
+import type {
+  CategoryId,
+  MarketplaceId,
+  Supplier,
+  TrendStatus,
+} from "@/types/commerce";
 
 type PriceRange = "all" | "under_79" | "79_150" | "over_150";
 type SortBy = "score" | "growth" | "margin" | "demand";
@@ -77,6 +81,22 @@ export default function RadarPage() {
   const [expandedProductId, setExpandedProductId] = useState<string | null>(
     null,
   );
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/suppliers", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { items?: Supplier[] } | null) => {
+        if (active && data?.items) {
+          setSuppliers(data.items);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const activeFilterCount =
     (query.trim() ? 1 : 0) +
@@ -119,7 +139,7 @@ export default function RadarPage() {
       )[0];
       const matchedSuppliers = matchSuppliersForProduct(
         product,
-        SEED_SUPPLIERS,
+        suppliers,
       );
       return { product, bestChannel, matchedSuppliers };
     })

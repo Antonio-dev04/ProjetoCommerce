@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -13,9 +13,9 @@ import {
 } from "lucide-react";
 import {
   SEED_PRODUCTS,
-  SEED_SUPPLIERS,
   getCategoryById,
 } from "@/data/seed";
+import type { Supplier } from "@/types/commerce";
 import {
   compareAllChannels,
   formatBRL,
@@ -47,6 +47,23 @@ export default function DashboardPage() {
     defaultTaxRatePct,
   } = useWorkspace();
 
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/suppliers", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { items?: Supplier[] } | null) => {
+        if (active && data?.items) {
+          setSuppliers(data.items);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const enrichedTopProducts = useMemo(() => {
     return [...SEED_PRODUCTS]
       .sort((a, b) => b.opportunityScore - a.opportunityScore)
@@ -66,11 +83,11 @@ export default function DashboardPage() {
         )[0];
         const matchedSuppliers = matchSuppliersForProduct(
           product,
-          SEED_SUPPLIERS,
+          suppliers,
         );
         return { product, bestChannel, supplierCount: matchedSuppliers.length };
       });
-  }, [defaultTaxRegime, defaultTaxRatePct]);
+  }, [defaultTaxRegime, defaultTaxRatePct, suppliers]);
 
   const avgBestMargin = useMemo(() => {
     const margins = SEED_PRODUCTS.map((product) => {
@@ -229,7 +246,7 @@ export default function DashboardPage() {
               <Factory className="h-4 w-4 text-yellow-600" />
             </div>
             <div className="mt-2 text-2xl font-bold text-stone-900 tabular-nums">
-              {SEED_SUPPLIERS.length}
+              {suppliers.length}
             </div>
             <p className="text-xs text-stone-500 mt-1">com CNPJ e NF-e</p>
           </div>

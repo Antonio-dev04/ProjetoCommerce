@@ -1,4 +1,4 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   canonicalProducts,
@@ -165,11 +165,21 @@ export async function getProductByIdFromDb(
 
 export async function listSuppliersFromDb(
   unlockedIds: Set<string>,
+  options?: { includeSuspended?: boolean; unmaskAll?: boolean },
 ): Promise<(Supplier & { contactUnlocked: boolean })[]> {
   const db = getDb();
-  const [supplierRows, linkRows, reviewRows] = await Promise.all([
-    db.select().from(suppliers).orderBy(asc(suppliers.name)),
+  const [supplierRows, linkRows, productRows, reviewRows] = await Promise.all([
+    options?.includeSuspended
+      ? db.select().from(suppliers).orderBy(asc(suppliers.name))
+      : db
+          .select()
+          .from(suppliers)
+          .where(eq(suppliers.status, "active"))
+          .orderBy(asc(suppliers.name)),
     db.select().from(supplierProductLinks),
+    db
+      .select({ id: canonicalProducts.id, name: canonicalProducts.name })
+      .from(canonicalProducts),
     db
       .select()
       .from(supplierReviews)
@@ -177,11 +187,14 @@ export async function listSuppliersFromDb(
       .orderBy(desc(supplierReviews.createdAt)),
   ]);
 
+  const productNameById = new Map(productRows.map((p) => [p.id, p.name]));
+
   const linksBySupplier = new Map<string, SupplierProductLink[]>();
   for (const link of linkRows) {
     const list = linksBySupplier.get(link.supplierId) ?? [];
     list.push({
       productId: link.productId,
+      productName: productNameById.get(link.productId),
       minWholesalePrice: link.minWholesalePrice,
       maxWholesalePrice: link.maxWholesalePrice,
       minUnits: link.minUnits,
@@ -207,7 +220,7 @@ export async function listSuppliersFromDb(
   }
 
   return supplierRows.map((s) => {
-    const isUnlocked = unlockedIds.has(s.id);
+    const isUnlocked = Boolean(options?.unmaskAll) || unlockedIds.has(s.id);
     return {
       id: s.id,
       name: s.name,
@@ -233,8 +246,45 @@ export async function listSuppliersFromDb(
       productLinks: linksBySupplier.get(s.id) ?? [],
       reviews: reviewsBySupplier.get(s.id) ?? [],
       contactUnlocked: isUnlocked,
+      status: (s.status as Supplier["status"]) ?? "active",
     };
   });
+}
+
+export async function searchSupplierIdsByTrgm(
+  query: string,
+): Promise<string[] | null> {
+  const q = query.trim();
+  if (q.length < 3) return null;
+
+  try {
+    const db = getDb();
+    const pattern = `%${q}%`;
+    const rows = await db.execute<{ id: string }>(sql`
+      SELECT id
+      FROM suppliers
+      WHERE status = 'active'
+        AND (
+          name % ${q}
+          OR hub % ${q}
+          OR city % ${q}
+          OR description % ${q}
+          OR name ILIKE ${pattern}
+          OR hub ILIKE ${pattern}
+          OR city ILIKE ${pattern}
+          OR description ILIKE ${pattern}
+        )
+      ORDER BY GREATEST(
+        similarity(name, ${q}),
+        similarity(hub, ${q}),
+        similarity(city, ${q})
+      ) DESC
+      LIMIT 100
+    `);
+    return rows.map((r) => r.id);
+  } catch {
+    return null;
+  }
 }
 
 export async function listFeeRulesFromDb(): Promise<

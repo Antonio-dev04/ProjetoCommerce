@@ -847,7 +847,7 @@ export function ActionProgressButton({
   idleLabel: string;
   progressLabel?: string;
   icon?: React.ReactNode;
-  onComplete: () => void;
+  onComplete: () => void | boolean | Promise<void | boolean>;
   durationMs?: number;
   className?: string;
 }) {
@@ -870,7 +870,11 @@ export function ActionProgressButton({
       if (t < 1) {
         rafRef.current = requestAnimationFrame(step);
       } else {
-        onComplete();
+        rafRef.current = null;
+        void Promise.resolve(onComplete()).finally(() => {
+          setPhase("idle");
+          setPct(0);
+        });
       }
     };
     rafRef.current = requestAnimationFrame(step);

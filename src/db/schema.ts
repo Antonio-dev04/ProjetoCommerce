@@ -151,6 +151,23 @@ export const suppliers = pgTable("suppliers", {
   instagramHandle: text("instagram_handle").notNull().default(""),
   priceTier: text("price_tier").notNull().default("intermediario"),
   description: text("description").notNull().default(""),
+  status: text("status").notNull().default("active"), // active | suspended
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const supplierReports = pgTable("supplier_reports", {
+  id: text("id").primaryKey(),
+  supplierId: text("supplier_id")
+    .notNull()
+    .references(() => suppliers.id, { onDelete: "cascade" }),
+  workspaceId: text("workspace_id").references(() => workspaces.id, {
+    onDelete: "set null",
+  }),
+  userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+  reporterName: text("reporter_name").notNull().default("Lojista"),
+  reason: text("reason").notNull(), // invalid_contact | no_nfe | scam_suspicion | outdated_prices | other
+  details: text("details").notNull().default(""),
+  status: text("status").notNull().default("open"), // open | reviewed | dismissed
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

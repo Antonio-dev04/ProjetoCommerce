@@ -16,20 +16,39 @@ export function getSupplierAverageRating(supplier: Supplier): number {
   return Math.round((total / supplier.reviews.length) * 10) / 10;
 }
 
+function normalizeToken(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function extractTokens(text: string): string[] {
+  return normalizeToken(text)
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3);
+}
+
 /**
  * Motor de matching em 3 camadas (conforme docs/ARQUITETURA.md):
  * 1. Match Curado (vínculo direto produto <-> fornecedor)
- * 2. Match Semântico / Tags (interseção de palavras-chave e especialidades)
+ * 2. Match Semântico / Tags & Tokens (interseção de palavras-chave, nome e especialidades)
  * 3. Match por Categoria/Nicho
  */
 export function matchSuppliersForProduct(
   product: RadarProduct,
   suppliers: Supplier[],
 ): MatchedSupplier[] {
-  const productTags = new Set(product.tags.map((t) => t.toLowerCase()));
+  const productTokens = new Set<string>([
+    ...product.tags.map(normalizeToken),
+    ...extractTokens(product.name),
+  ]);
   const results: MatchedSupplier[] = [];
 
   for (const supplier of suppliers) {
+    if (supplier.status === "suspended") continue;
+
     const directLink = supplier.productLinks.find(
       (link) => link.productId === product.id,
     );
@@ -47,8 +66,12 @@ export function matchSuppliersForProduct(
       continue;
     }
 
-    const overlappingTags = supplier.tags.filter((tag) =>
-      productTags.has(tag.toLowerCase()),
+    const supplierTokenSet = new Set<string>([
+      ...supplier.tags.map(normalizeToken),
+      ...extractTokens(supplier.description),
+    ]);
+    const overlappingTags = Array.from(supplierTokenSet).filter((token) =>
+      productTokens.has(token),
     );
     const sameCategory = supplier.categories.includes(product.categoryId);
 

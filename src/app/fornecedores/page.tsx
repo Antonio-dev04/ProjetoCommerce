@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Check,
@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Copy,
   ExternalLink,
+  Flag,
   Globe,
   Lock,
   MapPin,
@@ -21,9 +22,7 @@ import {
 } from "lucide-react";
 import {
   CATEGORIES,
-  SEED_SUPPLIERS,
   getCategoryById,
-  getProductById,
 } from "@/data/seed";
 import { formatBRL } from "@/lib/margin-engine";
 import {
@@ -38,6 +37,7 @@ import {
   ConfirmPulseButton,
   ExpandablePanel,
   ExpandableSearch,
+  FocusStage,
   OriginAwareMenu,
   ProgressMorphButton,
   RubberBandContainer,
@@ -45,11 +45,16 @@ import {
   SkeletonHandoff,
   SquashToggle,
 } from "@/components/ui";
-import type { CategoryId } from "@/types/commerce";
+import type {
+  CategoryId,
+  Supplier,
+  SupplierReportReason,
+} from "@/types/commerce";
 
 export default function FornecedoresPage() {
   const {
     hydrated,
+    authenticated,
     isSupplierUnlocked,
     unlockSupplier,
     unlockedSupplierIds,
@@ -58,21 +63,95 @@ export default function FornecedoresPage() {
     addSupplierReview,
   } = useWorkspace();
 
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [suppliersLoaded, setSuppliersLoaded] = useState(false);
+  const [unlockFeedback, setUnlockFeedback] = useState<{
+    supplierId: string;
+    message: string;
+    requiresAuth?: boolean;
+  } | null>(null);
+
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<CategoryId | "all">("all");
   const [stateFilter, setStateFilter] = useState("all");
   const [maxMoq, setMaxMoq] = useState<number>(0);
+  const [minRating, setMinRating] = useState<number>(0);
   const [nfeOnly, setNfeOnly] = useState(false);
   const [copiedCnpj, setCopiedCnpj] = useState<string | null>(null);
   const [expandedSupplierId, setExpandedSupplierId] = useState<string | null>(
     null,
   );
 
+  useEffect(() => {
+    let active = true;
+    fetch("/api/suppliers", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { items?: Supplier[] } | null) => {
+        if (!active) return;
+        if (data?.items) {
+          setSuppliers(data.items);
+        }
+        setSuppliersLoaded(true);
+      })
+      .catch(() => {
+        if (active) setSuppliersLoaded(true);
+      });
+    const handleSubmitReport = async (): Promise<boolean> => {
+    if (!reportingSupplier) return false;
+    setReportFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/suppliers/${encodeURIComponent(reportingSupplier.id)}/report`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reason: reportReason,
+            details: reportDetails.trim(),
+          }),
+        },
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        autoSuspended?: boolean;
+      };
+      if (!res.ok) {
+        setReportFeedback({
+          message: data.error || "Não foi possível enviar o reporte.",
+          requiresAuth: res.status === 401,
+        });
+        return false;
+      }
+
+      if (data.autoSuspended) {
+        setSuppliers((prev) =>
+          prev.filter((s) => s.id !== reportingSupplier.id),
+        );
+      }
+
+      setReportDetails("");
+      window.setTimeout(() => {
+        setReportingSupplier(null);
+        setReportFeedback(null);
+      }, 900);
+      return true;
+    } catch {
+      setReportFeedback({ message: "Erro de conexão ao enviar o reporte." });
+      return false;
+    }
+  };
+
+  return () => {
+      active = false;
+    };
+  }, [authenticated]);
+
   const activeFilterCount =
     (query.trim() ? 1 : 0) +
     (category !== "all" ? 1 : 0) +
     (stateFilter !== "all" ? 1 : 0) +
     (maxMoq > 0 ? 1 : 0) +
+    (minRating > 0 ? 1 : 0) +
     (nfeOnly ? 1 : 0);
 
   const clearFilters = () => {
@@ -80,6 +159,7 @@ export default function FornecedoresPage() {
     setCategory("all");
     setStateFilter("all");
     setMaxMoq(0);
+    setMinRating(0);
     setNfeOnly(false);
   };
 
@@ -96,6 +176,19 @@ export default function FornecedoresPage() {
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState("");
 
+  // Report modal state
+  const [reportingSupplier, setReportingSupplier] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [reportReason, setReportReason] =
+    useState<SupplierReportReason>("invalid_contact");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportFeedback, setReportFeedback] = useState<{
+    message: string;
+    requiresAuth?: boolean;
+  } | null>(null);
+
   const handleCopyCnpj = (cnpj: string) => {
     navigator.clipboard?.writeText(cnpj).catch(() => {});
     setCopiedCnpj(cnpj);
@@ -105,22 +198,23 @@ export default function FornecedoresPage() {
   };
 
   const states = useMemo(
-    () => Array.from(new Set(SEED_SUPPLIERS.map((s) => s.state))).sort(),
-    [],
+    () => Array.from(new Set(suppliers.map((s) => s.state))).sort(),
+    [suppliers],
   );
 
   const enrichedSuppliers = useMemo(() => {
     const q = query.trim().toLowerCase();
 
-    return SEED_SUPPLIERS.map((s) => {
-      const mergedReviews = [...(customReviews[s.id] ?? []), ...s.reviews];
-      const merged = { ...s, reviews: mergedReviews };
-      return {
-        supplier: merged,
-        avgRating: getSupplierAverageRating(merged),
-      };
-    })
-      .filter(({ supplier }) => {
+    return suppliers
+      .map((s) => {
+        const mergedReviews = [...(customReviews[s.id] ?? []), ...s.reviews];
+        const merged = { ...s, reviews: mergedReviews };
+        return {
+          supplier: merged,
+          avgRating: getSupplierAverageRating(merged),
+        };
+      })
+      .filter(({ supplier, avgRating }) => {
         if (q) {
           const hit =
             supplier.name.toLowerCase().includes(q) ||
@@ -139,13 +233,54 @@ export default function FornecedoresPage() {
         if (maxMoq > 0 && supplier.moqBRL > maxMoq) {
           return false;
         }
+        if (minRating > 0 && avgRating < minRating) {
+          return false;
+        }
         if (nfeOnly && !supplier.issuesNFe) {
           return false;
         }
         return true;
       })
       .sort((a, b) => b.avgRating - a.avgRating);
-  }, [query, category, stateFilter, maxMoq, nfeOnly, customReviews]);
+  }, [
+    suppliers,
+    query,
+    category,
+    stateFilter,
+    maxMoq,
+    minRating,
+    nfeOnly,
+    customReviews,
+  ]);
+
+  const handleUnlock = async (supplierId: string) => {
+    setUnlockFeedback(null);
+    const res = await unlockSupplier(supplierId);
+    if (res.ok && res.contact) {
+      setSuppliers((prev) =>
+        prev.map((s) =>
+          s.id === supplierId
+            ? {
+                ...s,
+                whatsapp: res.contact!.whatsapp,
+                websiteUrl: res.contact!.websiteUrl,
+                instagramHandle: res.contact!.instagramHandle,
+                contactUnlocked: true,
+              }
+            : s,
+        ),
+      );
+      return true;
+    }
+    if (!res.ok) {
+      setUnlockFeedback({
+        supplierId,
+        message: res.error || "Não foi possível liberar o contato.",
+        requiresAuth: res.requiresAuth,
+      });
+    }
+    return false;
+  };
 
   const externalShortcuts = useMemo(
     () =>
@@ -173,6 +308,51 @@ export default function FornecedoresPage() {
       setReviewingSupplierId((prev) => (prev === supplierId ? null : prev));
     }, 900);
     return true;
+  };
+
+  const handleSubmitReport = async (): Promise<boolean> => {
+    if (!reportingSupplier) return false;
+    setReportFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/suppliers/${encodeURIComponent(reportingSupplier.id)}/report`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reason: reportReason,
+            details: reportDetails.trim(),
+          }),
+        },
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        autoSuspended?: boolean;
+      };
+      if (!res.ok) {
+        setReportFeedback({
+          message: data.error || "Não foi possível enviar o reporte.",
+          requiresAuth: res.status === 401,
+        });
+        return false;
+      }
+
+      if (data.autoSuspended) {
+        setSuppliers((prev) =>
+          prev.filter((s) => s.id !== reportingSupplier.id),
+        );
+      }
+
+      setReportDetails("");
+      window.setTimeout(() => {
+        setReportingSupplier(null);
+        setReportFeedback(null);
+      }, 900);
+      return true;
+    } catch {
+      setReportFeedback({ message: "Erro de conexão ao enviar o reporte." });
+      return false;
+    }
   };
 
   return (
@@ -215,7 +395,7 @@ export default function FornecedoresPage() {
           />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value as CategoryId | "all")}
@@ -252,6 +432,16 @@ export default function FornecedoresPage() {
             <option value={800}>Até R$ 800</option>
             <option value={1000}>Até R$ 1.000</option>
           </select>
+
+          <select
+            value={minRating}
+            onChange={(e) => setMinRating(Number(e.target.value))}
+            className="px-3 py-2 text-xs font-medium rounded-xl border border-stone-200 bg-stone-50 text-stone-700"
+          >
+            <option value={0}>Nota: Todas</option>
+            <option value={4}>Nota: 4.0+</option>
+            <option value={4.5}>Nota: 4.5+</option>
+          </select>
         </div>
 
         <ExpandablePanel open={activeFilterCount > 0}>
@@ -274,7 +464,7 @@ export default function FornecedoresPage() {
 
       {/* Suppliers Grid — SkeletonHandoff + lean by default, details on demand via ExpandablePanel */}
       <SkeletonHandoff
-        ready={hydrated}
+        ready={hydrated && suppliersLoaded}
         skeleton={
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {[0, 1, 2, 3].map((i) => (
@@ -320,7 +510,9 @@ export default function FornecedoresPage() {
       ) : (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {enrichedSuppliers.map(({ supplier, avgRating }) => {
-          const unlocked = isSupplierUnlocked(supplier.id);
+          const unlocked =
+            Boolean(supplier.contactUnlocked) ||
+            isSupplierUnlocked(supplier.id);
           const message = buildWhatsappQuoteMessage(supplier.name);
           const waUrl = buildWhatsappUrl(supplier.whatsapp, message);
           const isReviewOpen = reviewingSupplierId === supplier.id;
@@ -352,9 +544,66 @@ export default function FornecedoresPage() {
                   },
                 ]
               : []),
+            {
+              id: "report-supplier",
+              label: "Reportar problema",
+              icon: <Flag className="h-3.5 w-3.5" />,
+              tone: "danger" as const,
+              onClick: () => {
+                setReportReason("invalid_contact");
+                setReportDetails("");
+                setReportFeedback(null);
+                setReportingSupplier({ id: supplier.id, name: supplier.name });
+              },
+            },
           ];
 
-          return (
+          const handleSubmitReport = async (): Promise<boolean> => {
+    if (!reportingSupplier) return false;
+    setReportFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/suppliers/${encodeURIComponent(reportingSupplier.id)}/report`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reason: reportReason,
+            details: reportDetails.trim(),
+          }),
+        },
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        autoSuspended?: boolean;
+      };
+      if (!res.ok) {
+        setReportFeedback({
+          message: data.error || "Não foi possível enviar o reporte.",
+          requiresAuth: res.status === 401,
+        });
+        return false;
+      }
+
+      if (data.autoSuspended) {
+        setSuppliers((prev) =>
+          prev.filter((s) => s.id !== reportingSupplier.id),
+        );
+      }
+
+      setReportDetails("");
+      window.setTimeout(() => {
+        setReportingSupplier(null);
+        setReportFeedback(null);
+      }, 900);
+      return true;
+    } catch {
+      setReportFeedback({ message: "Erro de conexão ao enviar o reporte." });
+      return false;
+    }
+  };
+
+  return (
             <article
               key={supplier.id}
               className="bg-white rounded-2xl border border-stone-200 p-5 flex flex-col justify-between gap-4 hover:border-violet-300 transition-colors"
@@ -468,27 +717,23 @@ export default function FornecedoresPage() {
 
                     {supplier.productLinks.length > 0 && (
                       <div className="space-y-1">
-                        {supplier.productLinks.map((link) => {
-                          const prod = getProductById(link.productId);
-                          if (!prod) return null;
-                          return (
-                            <div
-                              key={link.productId}
-                              className="flex items-center justify-between gap-2 bg-stone-50 rounded-lg px-2.5 py-1.5"
+                        {supplier.productLinks.map((link) => (
+                          <div
+                            key={link.productId}
+                            className="flex items-center justify-between gap-2 bg-stone-50 rounded-lg px-2.5 py-1.5"
+                          >
+                            <Link
+                              href={`/radar/${link.productId}`}
+                              className="text-stone-700 hover:text-violet-700 font-medium truncate"
                             >
-                              <Link
-                                href={`/radar/${prod.id}`}
-                                className="text-stone-700 hover:text-violet-700 font-medium truncate"
-                              >
-                                {prod.name}
-                              </Link>
-                              <span className="text-emerald-700 font-semibold tabular-nums shrink-0">
-                                {formatBRL(link.minWholesalePrice)} –{" "}
-                                {formatBRL(link.maxWholesalePrice)}
-                              </span>
-                            </div>
-                          );
-                        })}
+                              {link.productName ?? link.productId}
+                            </Link>
+                            <span className="text-emerald-700 font-semibold tabular-nums shrink-0">
+                              {formatBRL(link.minWholesalePrice)} –{" "}
+                              {formatBRL(link.maxWholesalePrice)}
+                            </span>
+                          </div>
+                        ))}
                       </div>
                     )}
 
@@ -598,7 +843,7 @@ export default function FornecedoresPage() {
                       idleLabel="Liberar Contato"
                       idleIcon={<Lock className="h-3.5 w-3.5" />}
                       progressLabel="Liberando..."
-                      onComplete={() => unlockSupplier(supplier.id)}
+                      onComplete={() => handleUnlock(supplier.id)}
                     />
                   )}
 
@@ -609,6 +854,20 @@ export default function FornecedoresPage() {
                   />
                 </div>
               </div>
+
+              {unlockFeedback?.supplierId === supplier.id && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
+                  <span>{unlockFeedback.message}</span>
+                  {unlockFeedback.requiresAuth && (
+                    <Link
+                      href="/login"
+                      className="font-semibold text-violet-700 hover:underline shrink-0"
+                    >
+                      Fazer login →
+                    </Link>
+                  )}
+                </div>
+              )}
             </article>
           );
         })}
@@ -669,6 +928,96 @@ export default function FornecedoresPage() {
           </div>
         </RubberBandContainer>
       </section>
+
+      <FocusStage
+        open={Boolean(reportingSupplier)}
+        onClose={() => setReportingSupplier(null)}
+        align="center"
+        label="Reportar fornecedor"
+      >
+        <div className="w-full max-w-md bg-white rounded-2xl border border-stone-200 shadow-2xl p-5 sm:p-6 space-y-4 mx-4">
+          <div>
+            <h3 className="text-base font-bold text-stone-900">
+              Reportar problema
+            </h3>
+            <p className="text-xs text-stone-500 mt-0.5">
+              Fornecedor:{" "}
+              <strong className="text-stone-700">
+                {reportingSupplier?.name}
+              </strong>
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-stone-700">
+                Motivo
+              </span>
+              <select
+                value={reportReason}
+                onChange={(e) =>
+                  setReportReason(e.target.value as SupplierReportReason)
+                }
+                className="w-full px-3 py-2 text-xs rounded-xl border border-stone-200 bg-stone-50 text-stone-800"
+              >
+                <option value="invalid_contact">
+                  WhatsApp / contato inválido
+                </option>
+                <option value="no_nfe">Não emite NF-e conforme anunciado</option>
+                <option value="outdated_prices">
+                  Preços / MOQ desatualizados
+                </option>
+                <option value="scam_suspicion">Suspeita de golpe</option>
+                <option value="other">Outro problema</option>
+              </select>
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-stone-700">
+                Detalhes (opcional)
+              </span>
+              <textarea
+                rows={3}
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value)}
+                placeholder="Descreva o que aconteceu para ajudar nossa curadoria..."
+                className="w-full px-3 py-2 text-xs rounded-xl border border-stone-200 bg-white text-stone-800"
+              />
+            </label>
+          </div>
+
+          {reportFeedback && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
+              <span>{reportFeedback.message}</span>
+              {reportFeedback.requiresAuth && (
+                <Link
+                  href="/login"
+                  className="font-semibold text-violet-700 hover:underline shrink-0"
+                >
+                  Fazer login →
+                </Link>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-stone-100">
+            <button
+              type="button"
+              onClick={() => setReportingSupplier(null)}
+              className="px-3.5 py-2 text-xs font-medium text-stone-600 hover:text-stone-900 cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <ConfirmPulseButton
+              idleLabel="Enviar reporte"
+              confirmedLabel="Reportado!"
+              idleIcon={<Flag className="h-3.5 w-3.5" />}
+              onConfirm={handleSubmitReport}
+              className="bg-rose-600 hover:bg-rose-500 text-white"
+            />
+          </div>
+        </div>
+      </FocusStage>
     </div>
   );
 }

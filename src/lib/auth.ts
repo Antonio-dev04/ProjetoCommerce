@@ -209,3 +209,22 @@ export async function resolveWorkspaceContext() {
     },
   };
 }
+
+export async function requireAdmin(): Promise<AuthSession> {
+  const session = await getCurrentSession();
+  if (!session) {
+    throw new AppError(
+      "Faça login para acessar o painel administrativo.",
+      401,
+      "AUTH_REQUIRED",
+    );
+  }
+  if (session.user.role !== "admin" && session.user.role !== "owner") {
+    throw new AppError(
+      "Acesso restrito a administradores.",
+      403,
+      "ADMIN_REQUIRED",
+    );
+  }
+  return session;
+}

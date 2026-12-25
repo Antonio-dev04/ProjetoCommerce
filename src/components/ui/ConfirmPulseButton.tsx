@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { BlurIconSwap } from "./BlurIconSwap";
 
 interface ConfirmPulseButtonProps {
-  onConfirm: () => void | boolean;
+  onConfirm: () => void | boolean | Promise<void | boolean>;
   idleLabel: string;
   confirmedLabel: string;
   idleIcon?: React.ReactNode;
@@ -61,9 +61,9 @@ export function ConfirmPulseButton({
     };
   }, []);
 
-  const handleClick = () => {
+  const handleClick = async () => {
     if (disabled) return;
-    const outcome = onConfirm();
+    const outcome = await onConfirm();
     if (outcome === false) return;
     setConfirmed(true);
     setPulseKey((k) => k + 1);

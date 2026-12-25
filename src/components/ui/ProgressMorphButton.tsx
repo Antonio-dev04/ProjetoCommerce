@@ -7,7 +7,7 @@ interface ProgressMorphButtonProps {
   idleIcon?: React.ReactNode;
   progressLabel?: string;
   durationMs?: number;
-  onComplete: () => void | boolean;
+  onComplete: () => void | boolean | Promise<void | boolean>;
   className?: string;
   disabled?: boolean;
 }

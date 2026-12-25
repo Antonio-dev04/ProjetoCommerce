@@ -95,6 +95,7 @@ export interface SupplierReview {
 
 export interface SupplierProductLink {
   productId: string;
+  productName?: string;
   minWholesalePrice: number;
   maxWholesalePrice: number;
   minUnits: number;
@@ -122,6 +123,27 @@ export interface Supplier {
   description: string;
   productLinks: SupplierProductLink[];
   reviews: SupplierReview[];
+  contactUnlocked?: boolean;
+  status?: "active" | "suspended";
+}
+
+export type SupplierReportReason =
+  | "invalid_contact"
+  | "no_nfe"
+  | "scam_suspicion"
+  | "outdated_prices"
+  | "other";
+
+export interface SupplierReport {
+  id: string;
+  supplierId: string;
+  supplierName?: string;
+  supplierStatus?: "active" | "suspended";
+  reporterName: string;
+  reason: SupplierReportReason;
+  details: string;
+  status: "open" | "reviewed" | "dismissed";
+  createdAt: string;
 }
 
 export interface MarginInput {

@@ -12,6 +12,7 @@ import {
   LogIn,
   LogOut,
   Menu,
+  Shield,
   X,
 } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
@@ -52,6 +53,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useWorkspace();
 
   const savedCount = watchlist.length + simulations.length;
+  const isAdmin =
+    authenticated && (user?.role === "admin" || user?.role === "owner");
+  const navItems: NavItem[] = isAdmin
+    ? [...NAV_ITEMS, { href: "/admin", label: "Admin", icon: Shield }]
+    : NAV_ITEMS;
   const quotaPct = Math.min(
     100,
     Math.round((unlockedSupplierIds.length / unlockQuota) * 100),
@@ -108,7 +114,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="px-3 pt-1 pb-2 font-display text-xs tracking-widest text-yellow-400/90">
                 MENU
               </div>
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const Icon = item.icon;
                 const active = isActive(item.href);
                 return (
@@ -213,7 +219,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="px-3 pt-2 pb-2 font-display text-[11px] tracking-[0.14em] text-yellow-400/85">
             NAVEGAR
           </div>
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = isActive(item.href);
             return (

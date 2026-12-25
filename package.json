@@ -10,7 +10,9 @@
     "test": "node --experimental-strip-types --test src/lib/__tests__/*.test.ts",
     "db:push": "set -a && . ./.env.local && set +a && drizzle-kit push --force",
     "db:generate": "set -a && . ./.env.local && set +a && drizzle-kit generate",
-    "db:seed": "set -a && . ./.env.local && set +a && tsx src/db/seed.ts"
+    "db:seed": "set -a && . ./.env.local && set +a && tsx src/db/seed.ts",
+    "db:setup-search": "set -a && . ./.env.local && set +a && tsx src/db/setup-search.ts",
+    "db:import-suppliers": "set -a && . ./.env.local && set +a && tsx src/db/import-suppliers.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
