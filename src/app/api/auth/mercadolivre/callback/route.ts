@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { AppError, handleApiError } from "@/lib/api-utils";
 import {
   exchangeCodeForToken,
+  getMercadoLivreConfig,
   ML_OAUTH_STATE_COOKIE,
   ML_OAUTH_VERIFIER_COOKIE,
 } from "@/lib/mercadolivre";
@@ -44,7 +45,15 @@ export async function GET(request: Request) {
 
     await exchangeCodeForToken(code, codeVerifier);
 
-    const redirectUrl = new URL("/admin?tab=integrations&ml=connected", url.origin);
+    const forwardedHost = request.headers.get("x-forwarded-host");
+    const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
+    const publicOrigin = forwardedHost
+      ? `${forwardedProto}://${forwardedHost}`
+      : url.hostname === "0.0.0.0"
+        ? new URL(getMercadoLivreConfig().redirectUri).origin
+        : url.origin;
+
+    const redirectUrl = new URL("/admin?tab=integrations&ml=connected", publicOrigin);
     const response = NextResponse.redirect(redirectUrl);
     const clearOpts = {
       httpOnly: true,
