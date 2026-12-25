@@ -84,8 +84,9 @@ async function seed() {
       });
   }
 
-  // 3. Products + listings + snapshots
-  for (const product of SEED_PRODUCTS) {
+  // 3. Products + listings + snapshots (opt-in via SEED_DEMO_PRODUCTS=true)
+  if (process.env.SEED_DEMO_PRODUCTS === "true") {
+    for (const product of SEED_PRODUCTS) {
     await db
       .insert(canonicalProducts)
       .values({
@@ -189,6 +190,7 @@ async function seed() {
             temuPrice: snap.temuPrice ?? null,
           },
         });
+    }
     }
   }
 

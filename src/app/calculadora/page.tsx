@@ -4,7 +4,7 @@ import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle, Info, Lock, Save, Sparkles, Trophy } from "lucide-react";
-import { CATEGORIES, SEED_PRODUCTS, getProductById } from "@/data/seed";
+import { CATEGORIES } from "@/data/seed";
 import {
   DEFAULT_TAX_RATES,
   MARKETPLACE_FEE_RULES,
@@ -105,7 +105,7 @@ function CalculadoraContent() {
     setDefaultTax,
   } = useWorkspace();
 
-  const [products, setProducts] = useState<RadarProduct[]>(SEED_PRODUCTS);
+  const [products, setProducts] = useState<RadarProduct[]>([]);
   const [feeRules, setFeeRules] = useState<
     Record<ListingModality, FeeRuleVersion>
   >(MARKETPLACE_FEE_RULES);
@@ -121,7 +121,7 @@ function CalculadoraContent() {
         .catch(() => null),
     ]).then(([prodData, feeData]) => {
       if (!active) return;
-      if (Array.isArray(prodData?.items) && prodData.items.length > 0) {
+      if (Array.isArray(prodData?.items)) {
         setProducts(prodData.items as RadarProduct[]);
       }
       if (feeData?.rules) {
@@ -134,9 +134,7 @@ function CalculadoraContent() {
   }, []);
 
   const [selectedProductId, setSelectedProductId] = useState<string>("");
-  const [productName, setProductName] = useState(
-    "Mini Processador Elétrico USB 250ml 3 Lâminas Inox",
-  );
+  const [productName, setProductName] = useState("Produto personalizado");
   const [modality, setModality] = useState<ListingModality>("ml_classico");
   const [categoryId, setCategoryId] = useState<CategoryId>("casa-cozinha");
   const [salePrice, setSalePrice] = useState<number>(64.9);
@@ -155,8 +153,7 @@ function CalculadoraContent() {
     const prodId = searchParams.get("produto");
     const customCost = searchParams.get("custo");
     if (prodId) {
-      const prod =
-        products.find((p) => p.id === prodId) ?? getProductById(prodId);
+      const prod = products.find((p) => p.id === prodId);
       if (prod) {
         setSelectedProductId(prod.id);
         setProductName(prod.name);
@@ -185,8 +182,7 @@ function CalculadoraContent() {
 
   const handleSelectSeedProduct = (prodId: string) => {
     setSelectedProductId(prodId);
-    const prod =
-      products.find((p) => p.id === prodId) ?? getProductById(prodId);
+    const prod = products.find((p) => p.id === prodId);
     if (!prod) return;
     setProductName(prod.name);
     setCategoryId(prod.categoryId);

@@ -12,15 +12,18 @@ import {
   Flame,
   TrendingUp,
 } from "lucide-react";
-import {
-  SEED_PRODUCTS,
-  getCategoryById,
-} from "@/data/seed";
-import type { Supplier } from "@/types/commerce";
+import { getCategoryById } from "@/data/seed";
+import type {
+  ListingModality,
+  RadarProduct,
+  Supplier,
+} from "@/types/commerce";
 import {
   compareAllChannels,
   formatBRL,
   formatPct,
+  MARKETPLACE_FEE_RULES,
+  type FeeRuleVersion,
 } from "@/lib/margin-engine";
 import { matchSuppliersForProduct } from "@/lib/sourcing";
 import { useWorkspace } from "@/context/WorkspaceContext";
@@ -51,36 +54,57 @@ export default function DashboardPage() {
   } = useWorkspace();
 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [products, setProducts] = useState<RadarProduct[]>([]);
+  const [feeRules, setFeeRules] = useState<
+    Record<ListingModality, FeeRuleVersion>
+  >(MARKETPLACE_FEE_RULES);
 
   useEffect(() => {
     let active = true;
-    fetch("/api/suppliers", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { items?: Supplier[] } | null) => {
-        if (active && data?.items) {
-          setSuppliers(data.items);
-        }
-      })
-      .catch(() => {});
+    Promise.all([
+      fetch("/api/suppliers", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+      fetch("/api/products?limit=100", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+      fetch("/api/fee-rules", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ]).then(([supData, prodData, feeData]) => {
+      if (!active) return;
+      if (supData?.items) {
+        setSuppliers(supData.items as Supplier[]);
+      }
+      if (Array.isArray(prodData?.items)) {
+        setProducts(prodData.items as RadarProduct[]);
+      }
+      if (feeData?.rules) {
+        setFeeRules(feeData.rules as Record<ListingModality, FeeRuleVersion>);
+      }
+    });
     return () => {
       active = false;
     };
   }, []);
 
   const enrichedTopProducts = useMemo(() => {
-    return [...SEED_PRODUCTS]
+    return [...products]
       .sort((a, b) => b.opportunityScore - a.opportunityScore)
       .slice(0, 4)
       .map((product) => {
-        const comparisons = compareAllChannels({
-          categoryId: product.categoryId,
-          salePrice: product.avgSalePrice,
-          unitCost: product.estimatedWholesaleCost,
-          packagingCost: 2.5,
-          taxRegime: defaultTaxRegime,
-          taxRatePct: defaultTaxRatePct,
-          adsAcosPct: 4,
-        });
+        const comparisons = compareAllChannels(
+          {
+            categoryId: product.categoryId,
+            salePrice: product.avgSalePrice,
+            unitCost: product.estimatedWholesaleCost,
+            packagingCost: 2.5,
+            taxRegime: defaultTaxRegime,
+            taxRatePct: defaultTaxRatePct,
+            adsAcosPct: 4,
+          },
+          feeRules,
+        );
         const bestChannel = [...comparisons].sort(
           (a, b) => b.netProfit - a.netProfit,
         )[0];
@@ -90,23 +114,27 @@ export default function DashboardPage() {
         );
         return { product, bestChannel, supplierCount: matchedSuppliers.length };
       });
-  }, [defaultTaxRegime, defaultTaxRatePct, suppliers]);
+  }, [products, feeRules, defaultTaxRegime, defaultTaxRatePct, suppliers]);
 
   const avgBestMargin = useMemo(() => {
-    const margins = SEED_PRODUCTS.map((product) => {
-      const best = compareAllChannels({
-        categoryId: product.categoryId,
-        salePrice: product.avgSalePrice,
-        unitCost: product.estimatedWholesaleCost,
-        packagingCost: 2.5,
-        taxRegime: defaultTaxRegime,
-        taxRatePct: defaultTaxRatePct,
-        adsAcosPct: 4,
-      }).sort((a, b) => b.netMarginPct - a.netMarginPct)[0];
+    if (products.length === 0) return 0;
+    const margins = products.map((product) => {
+      const best = compareAllChannels(
+        {
+          categoryId: product.categoryId,
+          salePrice: product.avgSalePrice,
+          unitCost: product.estimatedWholesaleCost,
+          packagingCost: 2.5,
+          taxRegime: defaultTaxRegime,
+          taxRatePct: defaultTaxRatePct,
+          adsAcosPct: 4,
+        },
+        feeRules,
+      ).sort((a, b) => b.netMarginPct - a.netMarginPct)[0];
       return best?.netMarginPct ?? 0;
     });
     return margins.reduce((a, b) => a + b, 0) / margins.length;
-  }, [defaultTaxRegime, defaultTaxRatePct]);
+  }, [products, feeRules, defaultTaxRegime, defaultTaxRatePct]);
 
   return (
     <div className="space-y-8">
@@ -224,7 +252,7 @@ export default function DashboardPage() {
               <Compass className="h-4 w-4 text-violet-700" />
             </div>
             <div className="mt-2 text-2xl font-bold text-stone-900 tabular-nums">
-              {SEED_PRODUCTS.length}
+              {products.length}
             </div>
             <p className="text-xs text-stone-500 mt-1">produtos ativos</p>
           </div>

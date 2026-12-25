@@ -463,6 +463,23 @@ export default function AdminPage() {
     }
   };
 
+  const handlePurgeSeedProducts = async () => {
+    const res = await fetch("/api/admin/products/purge-seed", {
+      method: "POST",
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      removed?: number;
+      error?: string;
+    };
+    if (!res.ok) {
+      setMlSyncSummary(data.error || "Falha ao remover produtos de teste.");
+      return;
+    }
+    setMlSyncSummary(
+      `${data.removed ?? 0} produtos de teste removidos do banco. Apenas produtos reais permanecem no Radar.`,
+    );
+  };
+
   if (hydrated && !isAdmin) {
     return (
       <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-3 max-w-lg mx-auto">
@@ -1160,6 +1177,13 @@ export default function AdminPage() {
                     className="min-h-[44px] bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200"
                   />
                 )}
+
+                <HoldToConfirmButton
+                  label="Segure para Limpar Produtos de Teste"
+                  holdingLabel="Removendo..."
+                  onConfirm={handlePurgeSeedProducts}
+                  className="min-h-[44px] bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200"
+                />
               </div>
 
               {mlSyncSummary && (

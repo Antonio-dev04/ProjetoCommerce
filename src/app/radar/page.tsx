@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import {
   CATEGORIES,
-  SEED_PRODUCTS,
   getCategoryById,
 } from "@/data/seed";
 import {
@@ -89,7 +88,7 @@ export default function RadarPage() {
     null,
   );
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const [products, setProducts] = useState<RadarProduct[]>(SEED_PRODUCTS);
+  const [products, setProducts] = useState<RadarProduct[]>([]);
   const [feeRules, setFeeRules] = useState<
     Record<ListingModality, FeeRuleVersion>
   >(MARKETPLACE_FEE_RULES);
@@ -111,7 +110,7 @@ export default function RadarPage() {
       if (supData?.items) {
         setSuppliers(supData.items as Supplier[]);
       }
-      if (Array.isArray(prodData?.items) && prodData.items.length > 0) {
+      if (Array.isArray(prodData?.items)) {
         setProducts(prodData.items as RadarProduct[]);
       }
       if (feeData?.rules) {
