@@ -265,13 +265,14 @@ function resolveHealth(netMarginPct: number, netProfit: number): MarginHealth {
 function solvePriceForTargetMargin(
   input: MarginInput,
   targetMarginPct: number,
+  feeRules?: Partial<Record<ListingModality, FeeRuleVersion>>,
 ): number | null {
   const fixedBaseCosts =
     Math.max(0, input.unitCost) + Math.max(0, input.packagingCost);
   const effectiveTaxPct =
     input.taxRegime === "mei" ? 0 : Math.max(0, input.taxRatePct);
   const adsPct = Math.max(0, input.adsAcosPct);
-  const rule = MARKETPLACE_FEE_RULES[input.modality];
+  const rule = feeRules?.[input.modality] ?? MARKETPLACE_FEE_RULES[input.modality];
   const commissionPct = rule.categoryCommissions[input.categoryId];
 
   const totalVariablePct =
@@ -285,10 +286,13 @@ function solvePriceForTargetMargin(
   let high = Math.max(500, fixedBaseCosts * 15 + 500);
 
   const evalDelta = (candidatePrice: number): number => {
-    const res = calculateMarginCore({
-      ...input,
-      salePrice: candidatePrice,
-    });
+    const res = calculateMarginCore(
+      {
+        ...input,
+        salePrice: candidatePrice,
+      },
+      feeRules,
+    );
     const desiredProfit = (candidatePrice * targetMarginPct) / 100;
     return res.netProfit - desiredProfit;
   };
@@ -310,8 +314,11 @@ function solvePriceForTargetMargin(
   return round2(high);
 }
 
-function calculateMarginCore(input: MarginInput) {
-  const rule = MARKETPLACE_FEE_RULES[input.modality];
+function calculateMarginCore(
+  input: MarginInput,
+  feeRules?: Partial<Record<ListingModality, FeeRuleVersion>>,
+) {
+  const rule = feeRules?.[input.modality] ?? MARKETPLACE_FEE_RULES[input.modality];
   const salePrice = Math.max(0, input.salePrice);
   const unitCost = Math.max(0, input.unitCost);
   const packagingCost = Math.max(0, input.packagingCost);
@@ -380,14 +387,18 @@ function calculateMarginCore(input: MarginInput) {
   };
 }
 
-export function calculateMargin(input: MarginInput): MarginResult {
-  const core = calculateMarginCore(input);
+export function calculateMargin(
+  input: MarginInput,
+  feeRules?: Partial<Record<ListingModality, FeeRuleVersion>>,
+): MarginResult {
+  const core = calculateMarginCore(input, feeRules);
   const targetMarginPct = input.targetMarginPct ?? 20;
 
-  const breakevenPrice = solvePriceForTargetMargin(input, 0) ?? 0;
+  const breakevenPrice = solvePriceForTargetMargin(input, 0, feeRules) ?? 0;
   const suggestedPriceForTargetMargin = solvePriceForTargetMargin(
     input,
     targetMarginPct,
+    feeRules,
   );
 
   return {
@@ -420,6 +431,7 @@ export function compareAllChannels(
   baseInput: Omit<MarginInput, "modality" | "shippingCost" | "useAutoShipping"> & {
     customShippingByModality?: Partial<Record<ListingModality, number>>;
   },
+  feeRules?: Partial<Record<ListingModality, FeeRuleVersion>>,
 ): MarginResult[] {
   const modalities: ListingModality[] = [
     "ml_classico",
@@ -436,12 +448,15 @@ export function compareAllChannels(
 
   return modalities.map((modality) => {
     const override = baseInput.customShippingByModality?.[modality];
-    return calculateMargin({
-      ...baseInput,
-      modality,
-      shippingCost: override ?? 0,
-      useAutoShipping: typeof override !== "number",
-    });
+    return calculateMargin(
+      {
+        ...baseInput,
+        modality,
+        shippingCost: override ?? 0,
+        useAutoShipping: typeof override !== "number",
+      },
+      feeRules,
+    );
   });
 }
 
