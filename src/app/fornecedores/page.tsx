@@ -13,6 +13,7 @@ import {
   MapPin,
   MessageCircle,
   MessageSquarePlus,
+  RotateCcw,
   Send,
   ShieldCheck,
   Star,
@@ -66,6 +67,21 @@ export default function FornecedoresPage() {
   const [expandedSupplierId, setExpandedSupplierId] = useState<string | null>(
     null,
   );
+
+  const activeFilterCount =
+    (query.trim() ? 1 : 0) +
+    (category !== "all" ? 1 : 0) +
+    (stateFilter !== "all" ? 1 : 0) +
+    (maxMoq > 0 ? 1 : 0) +
+    (nfeOnly ? 1 : 0);
+
+  const clearFilters = () => {
+    setQuery("");
+    setCategory("all");
+    setStateFilter("all");
+    setMaxMoq(0);
+    setNfeOnly(false);
+  };
 
   // External search helper
   const [externalQuery, setExternalQuery] = useState(
@@ -237,6 +253,23 @@ export default function FornecedoresPage() {
             <option value={1000}>Até R$ 1.000</option>
           </select>
         </div>
+
+        <ExpandablePanel open={activeFilterCount > 0}>
+          <div className="pt-2.5 border-t border-stone-100 flex items-center justify-between gap-3">
+            <span className="text-xs text-stone-500 tabular-nums">
+              <strong className="text-stone-700">{activeFilterCount}</strong>{" "}
+              {activeFilterCount === 1 ? "filtro ativo" : "filtros ativos"}
+            </span>
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="pc-pressable inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 hover:bg-violet-50 hover:border-violet-200 hover:text-violet-800 text-stone-700 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Limpar filtros
+            </button>
+          </div>
+        </ExpandablePanel>
       </div>
 
       {/* Suppliers Grid — SkeletonHandoff + lean by default, details on demand via ExpandablePanel */}
@@ -270,6 +303,21 @@ export default function FornecedoresPage() {
           </div>
         }
       >
+      {enrichedSuppliers.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-3">
+          <p className="text-sm font-medium text-stone-700">
+            Nenhum fornecedor encontrado com esses filtros.
+          </p>
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="pc-pressable inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl bg-violet-700 hover:bg-violet-600 text-white text-xs font-semibold cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Limpar filtros
+          </button>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {enrichedSuppliers.map(({ supplier, avgRating }) => {
           const unlocked = isSupplierUnlocked(supplier.id);
@@ -565,6 +613,7 @@ export default function FornecedoresPage() {
           );
         })}
       </div>
+      )}
       </SkeletonHandoff>
 
       {/* External Smart Search Generator */}
