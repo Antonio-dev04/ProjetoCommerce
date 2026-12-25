@@ -5,6 +5,7 @@ import {
   canonicalProducts,
   ingestionJobs,
   marketplaceConnections,
+  marketplaceFeeRules,
   marketplaceListings,
   priceSnapshots,
 } from "@/db/schema";
@@ -164,6 +165,8 @@ export async function exchangeCodeForToken(
   return saveConnection(token);
 }
 
+let activeRefreshPromise: Promise<string> | null = null;
+
 export async function getValidAccessToken(): Promise<string> {
   const db = getDb();
   const [conn] = await db
@@ -193,37 +196,55 @@ export async function getValidAccessToken(): Promise<string> {
     );
   }
 
-  const { clientId, clientSecret } = getMercadoLivreConfig();
-  const body = new URLSearchParams({
-    grant_type: "refresh_token",
-    client_id: clientId,
-    client_secret: clientSecret,
-    refresh_token: conn.refreshToken,
-  });
-
-  const res = await fetch(`${ML_API_BASE}/oauth/token`, {
-    method: "POST",
-    headers: {
-      accept: "application/json",
-      "content-type": "application/x-www-form-urlencoded",
-    },
-    body,
-    cache: "no-store",
-  });
-
-  if (!res.ok) {
-    const text = await res.text();
-    console.error("[ML_TOKEN_REFRESH_FAILED]", res.status, text);
-    throw new AppError(
-      "Não foi possível renovar o token do Mercado Livre. Reconecte sua conta.",
-      401,
-      "ML_REFRESH_FAILED",
-    );
+  if (activeRefreshPromise) {
+    return activeRefreshPromise;
   }
 
-  const refreshed = (await res.json()) as MlTokenResponse;
-  await saveConnection(refreshed, conn.refreshToken);
-  return refreshed.access_token;
+  const refreshToken = conn.refreshToken;
+  activeRefreshPromise = (async () => {
+    const { clientId, clientSecret } = getMercadoLivreConfig();
+    const body = new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+    });
+
+    const res = await fetch(`${ML_API_BASE}/oauth/token`, {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body,
+      cache: "no-store",
+    });
+
+    if (!res.ok) {
+      const text = await res.text();
+      console.error("[ML_TOKEN_REFRESH_FAILED]", res.status, text);
+      throw new AppError(
+        "Não foi possível renovar o token do Mercado Livre. Reconecte sua conta.",
+        401,
+        "ML_REFRESH_FAILED",
+      );
+    }
+
+    const refreshed = (await res.json()) as MlTokenResponse;
+    await saveConnection(refreshed, refreshToken);
+    return refreshed.access_token;
+  })().finally(() => {
+    activeRefreshPromise = null;
+  });
+
+  return activeRefreshPromise;
+}
+
+export async function disconnectMercadoLivre() {
+  const db = getDb();
+  await db
+    .delete(marketplaceConnections)
+    .where(eq(marketplaceConnections.provider, ML_PROVIDER));
 }
 
 export async function getMercadoLivreStatus() {
@@ -241,21 +262,26 @@ export async function getMercadoLivreStatus() {
     .where(eq(marketplaceConnections.provider, ML_PROVIDER))
     .limit(1);
 
-  const [lastJob] = await db
+  const recentJobs = await db
     .select()
     .from(ingestionJobs)
     .where(eq(ingestionJobs.marketplace, ML_PROVIDER))
     .orderBy(desc(ingestionJobs.startedAt))
-    .limit(1);
+    .limit(5);
 
   return {
     configured: Boolean(process.env.ML_CLIENT_ID && process.env.ML_CLIENT_SECRET),
+    cronConfigured: Boolean(process.env.CRON_SECRET?.trim()),
+    redirectUri:
+      process.env.ML_REDIRECT_URI?.trim() ||
+      "https://projetocommerce-rbzk.onrender.com/api/auth/mercadolivre/callback",
     connected: Boolean(conn),
     accountId: conn?.accountId ?? null,
     accountNickname: conn?.accountNickname ?? null,
     expiresAt: conn?.expiresAt ?? null,
     updatedAt: conn?.updatedAt ?? null,
-    lastJob: lastJob ?? null,
+    lastJob: recentJobs[0] ?? null,
+    recentJobs,
   };
 }
 
@@ -695,4 +721,127 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
       .where(eq(ingestionJobs.id, jobId));
     throw error;
   }
+}
+
+import { parseMlListingPricesResponse } from "@/lib/mercadolivre-parser";
+export { parseMlListingPricesResponse };
+
+export async function syncMercadoLivreFeeRules() {
+  const db = getDb();
+  const referencePrice = 100;
+  let authHeaders: Record<string, string> = {};
+
+  try {
+    const accessToken = await getValidAccessToken();
+    authHeaders = { Authorization: `Bearer ${accessToken}` };
+  } catch {
+    // /sites/MLB/listing_prices often works publicly without OAuth
+  }
+
+  const classicUpdates: Record<string, number> = {};
+  const premiumUpdates: Record<string, number> = {};
+  const diagnostics: Array<{
+    categoryId: string;
+    mlCategoryId: string;
+    status: number;
+    classicPct: number | null;
+    premiumPct: number | null;
+    detail?: string;
+  }> = [];
+
+  for (const cat of CATEGORY_MAP) {
+    try {
+      const res = await fetch(
+        `${ML_API_BASE}/sites/MLB/listing_prices?price=${referencePrice}&category_id=${cat.mlCategoryId}`,
+        { headers: authHeaders, cache: "no-store" },
+      );
+
+      if (!res.ok) {
+        diagnostics.push({
+          categoryId: cat.categoryId,
+          mlCategoryId: cat.mlCategoryId,
+          status: res.status,
+          classicPct: null,
+          premiumPct: null,
+          detail: (await res.text()).slice(0, 140),
+        });
+        continue;
+      }
+
+      const payload = (await res.json()) as unknown;
+      const { classicPct, premiumPct } = parseMlListingPricesResponse(
+        payload,
+        referencePrice,
+      );
+
+      if (classicPct !== null) {
+        classicUpdates[cat.categoryId] = classicPct;
+      }
+      if (premiumPct !== null) {
+        premiumUpdates[cat.categoryId] = premiumPct;
+      }
+
+      diagnostics.push({
+        categoryId: cat.categoryId,
+        mlCategoryId: cat.mlCategoryId,
+        status: res.status,
+        classicPct,
+        premiumPct,
+      });
+    } catch (err) {
+      diagnostics.push({
+        categoryId: cat.categoryId,
+        mlCategoryId: cat.mlCategoryId,
+        status: 0,
+        classicPct: null,
+        premiumPct: null,
+        detail: err instanceof Error ? err.message : "network error",
+      });
+    }
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const version = `ml-api-${today.replace(/-/g, ".")}`;
+  let updated = false;
+
+  const updateRule = async (
+    modality: "ml_classico" | "ml_premium",
+    updates: Record<string, number>,
+  ) => {
+    if (Object.keys(updates).length === 0) return;
+    const [existing] = await db
+      .select()
+      .from(marketplaceFeeRules)
+      .where(eq(marketplaceFeeRules.id, modality))
+      .limit(1);
+
+    if (!existing) return;
+
+    await db
+      .update(marketplaceFeeRules)
+      .set({
+        version,
+        effectiveFrom: today,
+        categoryCommissions: {
+          ...existing.categoryCommissions,
+          ...updates,
+        },
+        updatedAt: new Date(),
+      })
+      .where(eq(marketplaceFeeRules.id, modality));
+    updated = true;
+  };
+
+  await Promise.all([
+    updateRule("ml_classico", classicUpdates),
+    updateRule("ml_premium", premiumUpdates),
+  ]);
+
+  return {
+    updated,
+    classicCommissions: classicUpdates,
+    premiumCommissions: premiumUpdates,
+    effectiveFrom: today,
+    diagnostics,
+  };
 }

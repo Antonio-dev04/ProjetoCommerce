@@ -1,7 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { AppError, handleApiError, ok } from "@/lib/api-utils";
 import { getCurrentSession } from "@/lib/auth";
-import { syncMercadoLivreRadar } from "@/lib/mercadolivre";
+import {
+  syncMercadoLivreFeeRules,
+  syncMercadoLivreRadar,
+} from "@/lib/mercadolivre";
 
 function hasValidCronSecret(request: Request): boolean {
   const secret = process.env.CRON_SECRET?.trim();
@@ -30,20 +33,36 @@ export async function POST(request: Request) {
     }
 
     let limit = 2;
+    let syncFees = cronAuthorized;
     try {
-      const body = (await request.json()) as { trendsPerCategory?: number };
+      const body = (await request.json()) as {
+        trendsPerCategory?: number;
+        syncFees?: boolean;
+      };
       if (
         typeof body?.trendsPerCategory === "number" &&
         Number.isFinite(body.trendsPerCategory)
       ) {
         limit = Math.min(5, Math.max(1, Math.round(body.trendsPerCategory)));
       }
+      if (typeof body?.syncFees === "boolean") {
+        syncFees = body.syncFees;
+      }
     } catch {
       // Allow empty POST body
     }
 
     const result = await syncMercadoLivreRadar(limit);
-    return ok(result);
+    let feeSync: Awaited<ReturnType<typeof syncMercadoLivreFeeRules>> | null = null;
+    if (syncFees) {
+      try {
+        feeSync = await syncMercadoLivreFeeRules();
+      } catch (err) {
+        console.warn("[ML_FEE_SYNC_WARN]", err);
+      }
+    }
+
+    return ok({ ...result, feeSync });
   } catch (error) {
     return handleApiError(error);
   }

@@ -10,8 +10,10 @@ import {
   EyeOff,
   Factory,
   Flag,
+  Link2,
   Percent,
   Plus,
+  RefreshCw,
   Shield,
   ShieldAlert,
   Trash2,
@@ -40,7 +42,29 @@ import type {
   SupplierReport,
 } from "@/types/commerce";
 
-type AdminTab = "suppliers" | "reports" | "fees";
+type AdminTab = "suppliers" | "reports" | "fees" | "integrations";
+
+interface MlJobItem {
+  id: string;
+  status: string;
+  itemsUpdated: number;
+  errorMessage?: string | null;
+  startedAt: string;
+  finishedAt?: string | null;
+}
+
+interface MlStatusData {
+  configured: boolean;
+  cronConfigured?: boolean;
+  redirectUri?: string;
+  connected: boolean;
+  accountId: string | null;
+  accountNickname: string | null;
+  expiresAt: string | null;
+  updatedAt: string | null;
+  lastJob: MlJobItem | null;
+  recentJobs?: MlJobItem[];
+}
 
 interface AdminReviewItem {
   id: string;
@@ -76,6 +100,13 @@ export default function AdminPage() {
   const [reports, setReports] = useState<SupplierReport[]>([]);
   const [reviews, setReviews] = useState<AdminReviewItem[]>([]);
   const [feeRules, setFeeRules] = useState<FeeRuleVersion[]>([]);
+  const [mlStatus, setMlStatus] = useState<MlStatusData | null>(null);
+  const [mlConnectedBanner, setMlConnectedBanner] = useState(false);
+  const [trendsPerCategory, setTrendsPerCategory] = useState(2);
+  const [mlSyncSummary, setMlSyncSummary] = useState<string | null>(null);
+  const [mlDiagnostics, setMlDiagnostics] = useState<
+    Array<{ categoryId: string; step: string; status: number; detail?: string }>
+  >([]);
 
   // New supplier panel
   const [showNewForm, setShowNewForm] = useState(false);
@@ -105,10 +136,11 @@ export default function AdminPage() {
     }
     setLoading(true);
     try {
-      const [supRes, repRes, feeRes] = await Promise.all([
+      const [supRes, repRes, feeRes, mlRes] = await Promise.all([
         fetch("/api/admin/suppliers", { cache: "no-store" }),
         fetch("/api/admin/reports", { cache: "no-store" }),
         fetch("/api/fee-rules", { cache: "no-store" }),
+        fetch("/api/integrations/mercadolivre/status", { cache: "no-store" }),
       ]);
 
       if (supRes.ok) {
@@ -137,10 +169,26 @@ export default function AdminPage() {
           setFeeRules(Object.values(feeData.rules));
         }
       }
+
+      if (mlRes.ok) {
+        const mlData = (await mlRes.json()) as MlStatusData;
+        setMlStatus(mlData);
+      }
     } finally {
       setLoading(false);
     }
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("tab") === "integrations") {
+      setTab("integrations");
+    }
+    if (params.get("ml") === "connected") {
+      setMlConnectedBanner(true);
+    }
+  }, []);
 
   useEffect(() => {
     if (hydrated) {
@@ -332,6 +380,89 @@ export default function AdminPage() {
     return res.ok;
   };
 
+  const handleSyncMlRadar = async (): Promise<boolean> => {
+    setMlSyncSummary(null);
+    setMlDiagnostics([]);
+    const res = await fetch("/api/integrations/mercadolivre/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ trendsPerCategory, syncFees: true }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      itemsUpdated?: number;
+      diagnostics?: Array<{
+        categoryId: string;
+        step: string;
+        status: number;
+        detail?: string;
+      }>;
+      error?: string;
+    };
+    if (!res.ok) {
+      setMlSyncSummary(data.error || "Falha ao sincronizar Radar do Mercado Livre.");
+      return false;
+    }
+    setMlSyncSummary(
+      `Sincronização concluída: ${data.itemsUpdated ?? 0} produtos atualizados no Radar.`,
+    );
+    setMlDiagnostics(data.diagnostics ?? []);
+    await loadAdminData();
+    return true;
+  };
+
+  const handleSyncMlFees = async (): Promise<boolean> => {
+    setMlSyncSummary(null);
+    setMlDiagnostics([]);
+    const res = await fetch("/api/integrations/mercadolivre/sync-fees", {
+      method: "POST",
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      updated?: boolean;
+      effectiveFrom?: string;
+      diagnostics?: Array<{
+        categoryId: string;
+        mlCategoryId: string;
+        status: number;
+        classicPct: number | null;
+        premiumPct: number | null;
+        detail?: string;
+      }>;
+      error?: string;
+    };
+    if (!res.ok) {
+      setMlSyncSummary(data.error || "Falha ao sincronizar tarifas do Mercado Livre.");
+      return false;
+    }
+    setMlSyncSummary(
+      data.updated
+        ? `Tarifas oficiais atualizadas (${data.effectiveFrom ?? "hoje"}).`
+        : "Nenhuma tarifa retornada pela API do Mercado Livre.",
+    );
+    setMlDiagnostics(
+      (data.diagnostics ?? []).map((d) => ({
+        categoryId: d.categoryId,
+        step: `listing_prices:${d.mlCategoryId}`,
+        status: d.status,
+        detail:
+          d.detail ??
+          `Clássico: ${d.classicPct ?? "-"}% | Premium: ${d.premiumPct ?? "-"}%`,
+      })),
+    );
+    await loadAdminData();
+    return true;
+  };
+
+  const handleDisconnectMl = async () => {
+    const res = await fetch("/api/integrations/mercadolivre/disconnect", {
+      method: "POST",
+    });
+    if (res.ok) {
+      setMlConnectedBanner(false);
+      setMlSyncSummary("Conta do Mercado Livre desconectada.");
+      await loadAdminData();
+    }
+  };
+
   if (hydrated && !isAdmin) {
     return (
       <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-3 max-w-lg mx-auto">
@@ -407,6 +538,11 @@ export default function AdminPage() {
             value: "fees",
             label: "Regras de Taxas",
             icon: <Percent className="h-3.5 w-3.5" />,
+          },
+          {
+            value: "integrations",
+            label: "Integrações ML",
+            icon: <Link2 className="h-3.5 w-3.5" />,
           },
         ]}
       />
@@ -924,6 +1060,186 @@ export default function AdminPage() {
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {tab === "integrations" && (
+          <div className="space-y-4">
+            {mlConnectedBanner && (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-center gap-3 text-xs text-emerald-800">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                <span>
+                  Conta do Mercado Livre autorizada com sucesso! Agora você pode
+                  sincronizar o Radar e as tarifas oficiais.
+                </span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="bg-white rounded-2xl border border-stone-200 p-4">
+                <div className="text-xs text-stone-500">Credenciais App</div>
+                <div className="text-sm font-bold text-stone-900 mt-1">
+                  {mlStatus?.configured ? "Configuradas" : "Pendentes (.env)"}
+                </div>
+                <div className="text-[11px] text-stone-400 mt-1 truncate">
+                  {mlStatus?.redirectUri ?? "ML_REDIRECT_URI"}
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-stone-200 p-4">
+                <div className="text-xs text-stone-500">Conexão OAuth</div>
+                <div className="text-sm font-bold text-stone-900 mt-1">
+                  {mlStatus?.connected
+                    ? `@${mlStatus.accountNickname || mlStatus.accountId || "Conectado"}`
+                    : "Não conectada"}
+                </div>
+                <div className="text-[11px] text-stone-400 tabular-nums mt-1">
+                  {mlStatus?.expiresAt
+                    ? `Expira: ${new Date(mlStatus.expiresAt).toLocaleString("pt-BR")}`
+                    : "Clique em Conectar abaixo"}
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-stone-200 p-4">
+                <div className="text-xs text-stone-500">Cron Automático</div>
+                <div className="text-sm font-bold text-stone-900 mt-1">
+                  {mlStatus?.cronConfigured ? "CRON_SECRET ativo" : "Pendente"}
+                </div>
+                <div className="text-[11px] text-stone-400 mt-1">
+                  Diário às 06:00 UTC (03:00 BRT)
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <a
+                  href="/api/auth/mercadolivre/login"
+                  className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-bold transition-colors"
+                >
+                  <Link2 className="h-4 w-4" />
+                  {mlStatus?.connected
+                    ? "Reconectar Mercado Livre"
+                    : "Conectar Mercado Livre"}
+                </a>
+
+                <div className="flex items-center gap-2 bg-stone-50 border border-stone-200 rounded-xl px-3 min-h-[44px]">
+                  <span className="text-xs text-stone-600">Itens/cat:</span>
+                  <select
+                    value={trendsPerCategory}
+                    onChange={(e) => setTrendsPerCategory(Number(e.target.value))}
+                    className="bg-transparent text-xs font-semibold text-stone-900 tabular-nums focus:outline-none"
+                  >
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <ConfirmPulseButton
+                  idleLabel="Sincronizar Radar Agora"
+                  confirmedLabel="Sincronizado!"
+                  onConfirm={handleSyncMlRadar}
+                  className="min-h-[44px] bg-violet-700 hover:bg-violet-600 text-white"
+                />
+
+                <ConfirmPulseButton
+                  idleLabel="Sincronizar Tarifas ML"
+                  confirmedLabel="Tarifas Atualizadas!"
+                  onConfirm={handleSyncMlFees}
+                  className="min-h-[44px] bg-stone-900 hover:bg-stone-800 text-white"
+                />
+
+                {mlStatus?.connected && (
+                  <HoldToConfirmButton
+                    label="Segure para Desconectar"
+                    holdingLabel="Desconectando..."
+                    onConfirm={handleDisconnectMl}
+                    className="min-h-[44px] bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200"
+                  />
+                )}
+              </div>
+
+              {mlSyncSummary && (
+                <div className="text-xs font-medium text-violet-900 bg-violet-50 border border-violet-200 rounded-xl px-3.5 py-2.5">
+                  {mlSyncSummary}
+                </div>
+              )}
+
+              <ExpandablePanel open={mlDiagnostics.length > 0}>
+                <div className="border-t border-stone-100 pt-3 space-y-1.5">
+                  <div className="text-xs font-semibold text-stone-700">
+                    Diagnóstico da última execução
+                  </div>
+                  <div className="max-h-56 overflow-y-auto space-y-1 text-[11px] font-mono">
+                    {mlDiagnostics.map((d, idx) => (
+                      <div
+                        key={`${d.categoryId}-${d.step}-${idx}`}
+                        className="flex items-center justify-between gap-2 bg-stone-50 rounded-lg px-2.5 py-1.5"
+                      >
+                        <span className="text-stone-700">
+                          [{d.categoryId}] {d.step}
+                        </span>
+                        <span className="text-stone-500 truncate max-w-md">
+                          HTTP {d.status} — {d.detail}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </ExpandablePanel>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-stone-900 flex items-center gap-2">
+                  <RefreshCw className="h-4 w-4 text-violet-700" />
+                  Últimas Execuções (Ingestion Jobs)
+                </h2>
+              </div>
+
+              {(mlStatus?.recentJobs ?? []).length === 0 ? (
+                <p className="text-xs text-stone-500">
+                  Nenhuma sincronização registrada ainda.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {(mlStatus?.recentJobs ?? []).map((job) => (
+                    <div
+                      key={job.id}
+                      className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-stone-50 rounded-xl px-3.5 py-2.5 text-xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                            job.status === "completed"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : job.status === "failed"
+                                ? "bg-rose-100 text-rose-800"
+                                : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {job.status}
+                        </span>
+                        <span className="font-semibold text-stone-800 tabular-nums">
+                          {job.itemsUpdated} itens
+                        </span>
+                        {job.errorMessage && (
+                          <span className="text-rose-600 truncate max-w-xs">
+                            {job.errorMessage}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-stone-400 tabular-nums text-[11px]">
+                        {new Date(job.startedAt).toLocaleString("pt-BR")}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </SkeletonHandoff>

@@ -44,7 +44,7 @@ export async function GET(request: Request) {
 
     await exchangeCodeForToken(code, codeVerifier);
 
-    const redirectUrl = new URL("/radar?ml=connected", url.origin);
+    const redirectUrl = new URL("/admin?tab=integrations&ml=connected", url.origin);
     const response = NextResponse.redirect(redirectUrl);
     const clearOpts = {
       httpOnly: true,
