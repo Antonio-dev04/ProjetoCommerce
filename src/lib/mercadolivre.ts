@@ -426,7 +426,10 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
         });
       }
 
-      if (keywords.length === 0) {
+      let fromOfficialTrends = false;
+      if (keywords.length > 0) {
+        fromOfficialTrends = true;
+      } else {
         keywords = [cat.fallbackQuery];
       }
 
@@ -441,6 +444,7 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
         );
 
         let results: MlSearchItem[] = [];
+        let catalogHits: MlCatalogProduct[] = [];
         let totalResults = 0;
 
         if (searchRes.ok) {
@@ -476,6 +480,7 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
               paging?: { total?: number };
             };
             const catalogItems = prodData.results ?? [];
+            catalogHits = catalogItems;
             totalResults = prodData.paging?.total ?? catalogItems.length;
 
             // Fetch real prices from /products/{id} and /products/{id}/items for top 3 catalog hits
@@ -543,6 +548,9 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
                     status: itemsRes.status,
                     detail: (await itemsRes.text()).slice(0, 140),
                   });
+                  if (itemsRes.status === 403) {
+                    break;
+                  }
                 }
               } catch (err) {
                 console.warn("[ML_PRODUCT_DETAIL_ERR]", item.id, err);
@@ -565,14 +573,25 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
           }
         }
 
-        if (results.length === 0) continue;
+        if (results.length === 0 && catalogHits.length === 0 && !fromOfficialTrends) {
+          continue;
+        }
 
-        const prices = results.map((r) => r.price).sort((a, b) => a - b);
-        const minPrice = Number(prices[0].toFixed(2));
-        const maxPrice = Number(prices[prices.length - 1].toFixed(2));
-        const avgPrice = Number(
-          (prices.reduce((acc, p) => acc + p, 0) / prices.length).toFixed(2),
-        );
+        const hasPrice = results.length > 0;
+        const prices = hasPrice
+          ? results.map((r) => r.price).sort((a, b) => a - b)
+          : [];
+        const minPrice = hasPrice ? Number(prices[0].toFixed(2)) : 0;
+        const maxPrice = hasPrice
+          ? Number(prices[prices.length - 1].toFixed(2))
+          : 0;
+        const avgPrice = hasPrice
+          ? Number(
+              (prices.reduce((acc, p) => acc + p, 0) / prices.length).toFixed(
+                2,
+              ),
+            )
+          : 0;
         const estimatedMonthlySales = results.reduce(
           (acc, r) => acc + Math.max(0, Math.round((r.sold_quantity ?? 0) * 0.25)),
           0,
@@ -586,7 +605,7 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
             55,
             Math.round(
               (competition === "baixa" ? 88 : competition === "media" ? 78 : 68) +
-                Math.min(10, results.length / 2),
+                Math.min(10, (results.length || catalogHits.length) / 2),
             ),
           ),
         );
@@ -603,12 +622,20 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
               .slice(0, 6),
           ),
         );
-        const estimatedWholesaleCost = Number((avgPrice * 0.36).toFixed(2));
+        const estimatedWholesaleCost = hasPrice
+          ? Number((avgPrice * 0.36).toFixed(2))
+          : 0;
         const referenceUrl =
           results[0]?.permalink ||
+          catalogHits[0]?.permalink ||
           `https://lista.mercadolivre.com.br/${encodeURIComponent(keyword)}`;
         const defaultModality =
           results[0]?.listing_type_id === "gold_pro" ? "ml_premium" : "ml_classico";
+        const summary = hasPrice
+          ? `Tendência coletada em tempo real via API oficial do Mercado Livre (${totalResults.toLocaleString("pt-BR")} anúncios encontrados).`
+          : totalResults > 0
+            ? `Tendência oficial do Mercado Livre (${totalResults.toLocaleString("pt-BR")} itens no catálogo). Abra no ML para conferir o preço e simule na Calculadora.`
+            : "Tendência oficial do Mercado Livre em alta nas buscas. Abra no ML para conferir o preço e simule na Calculadora.";
 
         await db
           .insert(canonicalProducts)
@@ -627,16 +654,17 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
             estimatedWholesaleCost,
             estimatedWeightGrams: 500,
             estimatedMonthlyDemand: Math.max(estimatedMonthlySales, 250),
-            summary: `Tendência coletada em tempo real via API oficial do Mercado Livre (${totalResults.toLocaleString("pt-BR")} anúncios encontrados).`,
+            summary,
             lastUpdatedAt: updatedLabel,
           })
           .onConflictDoUpdate({
             target: canonicalProducts.id,
             set: {
-              avgSalePrice: avgPrice,
+              ...(hasPrice ? { avgSalePrice: avgPrice } : {}),
               opportunityScore,
               competition,
               estimatedMonthlyDemand: Math.max(estimatedMonthlySales, 250),
+              summary,
               lastUpdatedAt: updatedLabel,
             },
           });
@@ -672,20 +700,22 @@ export async function syncMercadoLivreRadar(trendsPerCategory = 2) {
             },
           });
 
-        const snapId = `${productId}__${snapshotDate.replace(/\//g, "-")}`;
-        await db
-          .insert(priceSnapshots)
-          .values({
-            id: snapId,
-            productId,
-            snapshotDate,
-            sortOrder: Math.floor(Date.now() / 86400000),
-            mlPrice: avgPrice,
-          })
-          .onConflictDoUpdate({
-            target: [priceSnapshots.productId, priceSnapshots.snapshotDate],
-            set: { mlPrice: avgPrice },
-          });
+        if (hasPrice) {
+          const snapId = `${productId}__${snapshotDate.replace(/\//g, "-")}`;
+          await db
+            .insert(priceSnapshots)
+            .values({
+              id: snapId,
+              productId,
+              snapshotDate,
+              sortOrder: Math.floor(Date.now() / 86400000),
+              mlPrice: avgPrice,
+            })
+            .onConflictDoUpdate({
+              target: [priceSnapshots.productId, priceSnapshots.snapshotDate],
+              set: { mlPrice: avgPrice },
+            });
+        }
 
         syncedKeywords.push({ categoryId: cat.categoryId, keyword: displayName, avgPrice });
         itemsUpdated += 1;

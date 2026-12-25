@@ -453,26 +453,54 @@ export default function RadarPage() {
                   </div>
 
                   {/* Middle: Compact Metrics */}
-                  <div className="grid grid-cols-3 gap-3 lg:w-64 shrink-0 bg-stone-50 rounded-xl p-3 border border-stone-100">
-                    <div>
-                      <div className="text-[11px] text-stone-500">Venda</div>
-                      <div className="text-sm font-bold text-stone-900 tabular-nums">
-                        {formatBRL(product.avgSalePrice)}
+                  {product.avgSalePrice > 0 ? (
+                    <div className="grid grid-cols-3 gap-3 lg:w-64 shrink-0 bg-stone-50 rounded-xl p-3 border border-stone-100">
+                      <div>
+                        <div className="text-[11px] text-stone-500">Venda</div>
+                        <div className="text-sm font-bold text-stone-900 tabular-nums">
+                          {formatBRL(product.avgSalePrice)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-stone-500">Lucro</div>
+                        <div className="text-sm font-bold text-emerald-700 tabular-nums">
+                          {formatBRL(bestChannel.netProfit)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-stone-500">Margem</div>
+                        <div className="text-sm font-bold text-emerald-700 tabular-nums">
+                          {formatPct(bestChannel.netMarginPct)}
+                        </div>
                       </div>
                     </div>
-                    <div>
-                      <div className="text-[11px] text-stone-500">Lucro</div>
-                      <div className="text-sm font-bold text-emerald-700 tabular-nums">
-                        {formatBRL(bestChannel.netProfit)}
+                  ) : (
+                    <div className="grid grid-cols-2 gap-3 lg:w-64 shrink-0 bg-amber-50/60 rounded-xl p-3 border border-amber-100">
+                      <div>
+                        <div className="text-[11px] text-stone-500">Preço no ML</div>
+                        <a
+                          href={
+                            product.offers[0]?.referenceUrl ||
+                            `https://lista.mercadolivre.com.br/${encodeURIComponent(product.name)}`
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-bold text-violet-700 hover:text-violet-900"
+                        >
+                          Ver no ML
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        </a>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-stone-500">Catálogo</div>
+                        <div className="text-xs font-bold text-stone-800 tabular-nums">
+                          {(product.offers[0]?.activeSellers ?? 0) > 0
+                            ? `${product.offers[0]?.activeSellers}+ anúncios`
+                            : "Em alta"}
+                        </div>
                       </div>
                     </div>
-                    <div>
-                      <div className="text-[11px] text-stone-500">Margem</div>
-                      <div className="text-sm font-bold text-emerald-700 tabular-nums">
-                        {formatPct(bestChannel.netMarginPct)}
-                      </div>
-                    </div>
-                  </div>
+                  )}
 
                   {/* Right: Actions */}
                   <div className="flex items-center gap-2 lg:w-52 shrink-0 justify-end">

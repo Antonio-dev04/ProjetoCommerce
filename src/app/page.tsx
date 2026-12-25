@@ -117,8 +117,9 @@ export default function DashboardPage() {
   }, [products, feeRules, defaultTaxRegime, defaultTaxRatePct, suppliers]);
 
   const avgBestMargin = useMemo(() => {
-    if (products.length === 0) return 0;
-    const margins = products.map((product) => {
+    const priced = products.filter((p) => p.avgSalePrice > 0);
+    if (priced.length === 0) return 0;
+    const margins = priced.map((product) => {
       const best = compareAllChannels(
         {
           categoryId: product.categoryId,
@@ -358,6 +359,14 @@ export default function DashboardPage() {
                       <div className="grid grid-cols-3 gap-2 pt-3 border-t border-stone-100">
                         <div>
                           <div className="text-[11px] text-stone-500">
+                            Venda
+                          </div>
+                          <div className="text-sm font-bold text-stone-900 tabular-nums">
+                            {product.avgSalePrice > 0
+                              ? formatBRL(product.avgSalePrice)
+                              : "Ver no ML"}
+                          </div>
+                        </div>
                             Venda
                           </div>
                           <div className="text-sm font-bold text-stone-900 tabular-nums">

@@ -296,16 +296,33 @@ export default function ProductDetailPage() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-stone-100">
             <div className="rounded-xl bg-stone-50 p-3.5">
               <div className="text-xs text-stone-500">Preço Médio de Venda</div>
-              <div className="text-lg font-bold text-stone-900 tabular-nums mt-0.5">
-                {formatBRL(product.avgSalePrice)}
-              </div>
+              {product.avgSalePrice > 0 ? (
+                <div className="text-lg font-bold text-stone-900 tabular-nums mt-0.5">
+                  {formatBRL(product.avgSalePrice)}
+                </div>
+              ) : (
+                <a
+                  href={
+                    product.offers[0]?.referenceUrl ||
+                    `https://lista.mercadolivre.com.br/${encodeURIComponent(product.name)}`
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-sm font-bold text-violet-700 hover:text-violet-900 mt-1"
+                >
+                  Consultar no ML
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
             </div>
             <div className="rounded-xl bg-stone-50 p-3.5">
               <div className="text-xs text-stone-500">
                 Custo Atacado Estimado
               </div>
               <div className="text-lg font-bold text-stone-900 tabular-nums mt-0.5">
-                {formatBRL(product.estimatedWholesaleCost)}
+                {product.avgSalePrice > 0
+                  ? formatBRL(product.estimatedWholesaleCost)
+                  : "Simular na calc."}
               </div>
             </div>
             <div className="rounded-xl bg-emerald-50/70 border border-emerald-100 p-3.5">
@@ -313,8 +330,9 @@ export default function ProductDetailPage() {
                 Melhor Canal ({bestChannel.modalityLabel.split("—")[0].trim()})
               </div>
               <div className="text-lg font-bold text-emerald-700 tabular-nums mt-0.5">
-                {formatBRL(bestChannel.netProfit)} (
-                {formatPct(bestChannel.netMarginPct)})
+                {product.avgSalePrice > 0
+                  ? `${formatBRL(bestChannel.netProfit)} (${formatPct(bestChannel.netMarginPct)})`
+                  : "Tendência ML"}
               </div>
             </div>
             <div className="rounded-xl bg-violet-50/70 border border-violet-100 p-3.5">
