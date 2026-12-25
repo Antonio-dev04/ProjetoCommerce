@@ -53,8 +53,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   } = useWorkspace();
 
   const savedCount = watchlist.length + simulations.length;
-  const isAdmin =
-    authenticated && (user?.role === "admin" || user?.role === "owner");
+  const isAdmin = authenticated && user?.role === "admin";
   const navItems: NavItem[] = isAdmin
     ? [...NAV_ITEMS, { href: "/admin", label: "Admin", icon: Shield }]
     : NAV_ITEMS;

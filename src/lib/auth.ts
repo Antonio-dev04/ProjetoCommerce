@@ -219,7 +219,7 @@ export async function requireAdmin(): Promise<AuthSession> {
       "AUTH_REQUIRED",
     );
   }
-  if (session.user.role !== "admin" && session.user.role !== "owner") {
+  if (session.user.role !== "admin") {
     throw new AppError(
       "Acesso restrito a administradores.",
       403,

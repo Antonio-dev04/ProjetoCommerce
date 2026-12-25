@@ -88,8 +88,7 @@ const REASON_LABELS: Record<SupplierReport["reason"], string> = {
 
 export default function AdminPage() {
   const { hydrated, authenticated, user } = useWorkspace();
-  const isAdmin =
-    authenticated && (user?.role === "admin" || user?.role === "owner");
+  const isAdmin = authenticated && user?.role === "admin";
 
   const [tab, setTab] = useState<AdminTab>("suppliers");
   const [loading, setLoading] = useState(true);
@@ -488,8 +487,8 @@ export default function AdminPage() {
           Acesso restrito ao Admin
         </h1>
         <p className="text-xs text-stone-500">
-          Faça login com uma conta de administrador ou proprietário do workspace
-          para gerenciar fornecedores, reportes e regras de taxas.
+          Faça login com uma conta de administrador da plataforma para gerenciar
+          fornecedores, reportes e regras de taxas.
         </p>
         <Link
           href="/login"
