@@ -213,17 +213,21 @@ export default function LoginPage() {
 
             <label className="block space-y-1">
               <span className="text-xs font-semibold text-stone-700">
-                E-mail
+                {mode === "login" ? "E-mail ou usuário" : "E-mail"}
               </span>
               <div className="relative">
                 <Mail className="h-4 w-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
-                  type="email"
+                  type={mode === "login" ? "text" : "email"}
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="voce@exemplo.com"
-                  autoComplete="email"
+                  placeholder={
+                    mode === "login"
+                      ? "seu@email.com ou usuário"
+                      : "voce@exemplo.com"
+                  }
+                  autoComplete="username"
                   className="w-full min-h-[42px] pl-9 pr-3 rounded-xl border border-[#e7e5e0] bg-[#f8f7f4] text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#6d28d9]/30 focus:border-[#6d28d9]"
                 />
               </div>
