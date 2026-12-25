@@ -14,6 +14,7 @@ import {
   Plus,
   Shield,
   ShieldAlert,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { CATEGORIES } from "@/data/seed";
@@ -28,6 +29,7 @@ import {
   ConfirmPulseButton,
   ExpandablePanel,
   GlideTabs,
+  HoldToConfirmButton,
   SkeletonBlock,
   SkeletonHandoff,
 } from "@/components/ui";
@@ -89,6 +91,7 @@ export default function AdminPage() {
   const [newNfe, setNewNfe] = useState(true);
   const [newVerified, setNewVerified] = useState(true);
   const [newDescription, setNewDescription] = useState("");
+  const [createError, setCreateError] = useState<string | null>(null);
 
   // Bulk import panel
   const [showImportPanel, setShowImportPanel] = useState(false);
@@ -175,8 +178,26 @@ export default function AdminPage() {
     }
   };
 
+  const handleDeleteSupplier = async (supplierId: string) => {
+    const res = await fetch(
+      `/api/admin/suppliers/${encodeURIComponent(supplierId)}`,
+      { method: "DELETE" },
+    );
+    if (res.ok) {
+      setSuppliers((prev) => prev.filter((s) => s.id !== supplierId));
+      setReports((prev) => prev.filter((r) => r.supplierId !== supplierId));
+      setReviews((prev) => prev.filter((r) => r.supplierId !== supplierId));
+      setOpenReportsBySupplier((prev) => {
+        const next = { ...prev };
+        delete next[supplierId];
+        return next;
+      });
+    }
+  };
+
   const handleCreateSupplier = async (): Promise<boolean> => {
     if (!newName.trim()) return false;
+    setCreateError(null);
     const res = await fetch("/api/admin/suppliers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -202,7 +223,11 @@ export default function AdminPage() {
         status: "active",
       }),
     });
-    if (!res.ok) return false;
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      setCreateError(data.error || "Não foi possível salvar o fornecedor.");
+      return false;
+    }
     setNewName("");
     setNewCnpj("");
     setNewCity("");
@@ -527,6 +552,11 @@ export default function AdminPage() {
                     className="bg-violet-700 hover:bg-violet-600 text-white"
                   />
                 </div>
+                {createError && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                    {createError}
+                  </div>
+                )}
               </div>
             </ExpandablePanel>
 
@@ -642,17 +672,25 @@ export default function AdminPage() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleSupplierStatus(sup)}
-                      className={`pc-pressable inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer shrink-0 ${
-                        isSuspended
-                          ? "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
-                          : "bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100"
-                      }`}
-                    >
-                      {isSuspended ? "Reativar" : "Suspender"}
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleSupplierStatus(sup)}
+                        className={`pc-pressable inline-flex items-center justify-center min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer shrink-0 ${
+                          isSuspended
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
+                            : "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
+                        }`}
+                      >
+                        {isSuspended ? "Reativar" : "Suspender"}
+                      </button>
+                      <HoldToConfirmButton
+                        label="Segure p/ excluir"
+                        holdingLabel="Excluindo..."
+                        icon={<Trash2 className="h-3.5 w-3.5" />}
+                        onConfirm={() => void handleDeleteSupplier(sup.id)}
+                      />
+                    </div>
                   </div>
                 );
               })}

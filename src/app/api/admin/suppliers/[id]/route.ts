@@ -60,3 +60,27 @@ export async function PATCH(
     return handleApiError(error);
   }
 }
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  try {
+    await requireAdmin();
+    const { id } = await context.params;
+    const db = getDb();
+
+    const [deleted] = await db
+      .delete(suppliers)
+      .where(eq(suppliers.id, id))
+      .returning({ id: suppliers.id });
+
+    if (!deleted) {
+      throw new AppError("Fornecedor não encontrado.", 404, "SUPPLIER_NOT_FOUND");
+    }
+
+    return ok({ deleted: true, id: deleted.id });
+  } catch (error) {
+    return handleApiError(error);
+  }
+}
