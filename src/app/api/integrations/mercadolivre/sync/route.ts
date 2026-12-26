@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { evaluateWatchlistAlerts } from "@/lib/alerts";
 import { AppError, handleApiError, ok } from "@/lib/api-utils";
 import { getCurrentSession } from "@/lib/auth";
 import {
@@ -62,7 +63,14 @@ export async function POST(request: Request) {
       }
     }
 
-    return ok({ ...result, feeSync });
+    let alerts = null;
+    try {
+      alerts = await evaluateWatchlistAlerts();
+    } catch (err) {
+      console.warn("[ALERTS_EVAL_WARN]", err);
+    }
+
+    return ok({ ...result, feeSync, alerts });
   } catch (error) {
     return handleApiError(error);
   }

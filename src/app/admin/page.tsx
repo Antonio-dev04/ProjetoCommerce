@@ -127,6 +127,12 @@ export default function AdminPage() {
   const [showImportPanel, setShowImportPanel] = useState(false);
   const [importText, setImportText] = useState("");
   const [importResult, setImportResult] = useState<string | null>(null);
+  const [channelSyncStatus, setChannelSyncStatus] = useState<string | null>(
+    null,
+  );
+  const [syncingChannel, setSyncingChannel] = useState<
+    "amazon" | "shopee" | null
+  >(null);
 
   const loadAdminData = useCallback(async () => {
     if (!isAdmin) {
@@ -479,6 +485,32 @@ export default function AdminPage() {
     );
   };
 
+  const handleSyncChannel = async (channel: "amazon" | "shopee") => {
+    setSyncingChannel(channel);
+    setChannelSyncStatus(null);
+    try {
+      const res = await fetch("/api/integrations/channels/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ channel, limitPerCategory: 2 }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        results?: Array<{ channel: string; itemsUpdated: number }>;
+        error?: string;
+      };
+      if (!res.ok) {
+        setChannelSyncStatus(data.error || "Falha ao sincronizar canal.");
+        return;
+      }
+      const summary = (data.results ?? [])
+        .map((r) => `${r.channel.toUpperCase()}: ${r.itemsUpdated} itens`)
+        .join(" • ");
+      setChannelSyncStatus(`Sincronizado (${summary})`);
+    } finally {
+      setSyncingChannel(null);
+    }
+  };
+
   if (hydrated && !isAdmin) {
     return (
       <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center space-y-3 max-w-lg mx-auto">
@@ -597,7 +629,32 @@ export default function AdminPage() {
                 <Upload className="h-3.5 w-3.5" />
                 Importar em Lote (CSV/JSON)
               </button>
+              <button
+                type="button"
+                disabled={syncingChannel !== null}
+                onClick={() => void handleSyncChannel("amazon")}
+                className="pc-pressable inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {syncingChannel === "amazon"
+                  ? "Sincronizando Amazon..."
+                  : "Sync Amazon BR"}
+              </button>
+              <button
+                type="button"
+                disabled={syncingChannel !== null}
+                onClick={() => void handleSyncChannel("shopee")}
+                className="pc-pressable inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {syncingChannel === "shopee"
+                  ? "Sincronizando Shopee..."
+                  : "Sync Shopee BR"}
+              </button>
             </div>
+            {channelSyncStatus && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                {channelSyncStatus}
+              </div>
+            )}
 
             <ExpandablePanel open={showNewForm}>
               <div className="bg-white rounded-2xl border border-violet-200 p-5 space-y-3">

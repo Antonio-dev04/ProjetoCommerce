@@ -16,6 +16,7 @@ import {
   type FeeRuleVersion,
 } from "@/lib/margin-engine";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import { trackEvent } from "@/lib/analytics";
 import {
   MarginHealthBadge,
   MarketplaceBadge,
@@ -274,12 +275,19 @@ function CalculadoraContent() {
   }, [comparison]);
 
   const handleSave = () => {
-    saveSimulation({
+    const ok = saveSimulation({
       productId: selectedProductId || undefined,
       productName: productName.trim() || "Simulação sem título",
       input: inputPayload,
       result,
     });
+    if (ok) {
+      trackEvent("margin_simulation_saved", {
+        modality,
+        categoryId,
+        netMarginPct: result.netMarginPct,
+      });
+    }
   };
 
   // Breakdown segments for visual bar

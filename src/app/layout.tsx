@@ -3,6 +3,7 @@ import { Monoton, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { WorkspaceProvider } from "@/context/WorkspaceContext";
 import { AppShell } from "@/components/AppShell";
+import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -35,6 +36,7 @@ export default function RootLayout({
     >
       <body>
         <WorkspaceProvider>
+          <AnalyticsTracker />
           <AppShell>{children}</AppShell>
         </WorkspaceProvider>
       </body>

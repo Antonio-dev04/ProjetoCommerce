@@ -310,3 +310,33 @@ export const marketplaceConnections = pgTable("marketplace_connections", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const billingSubscriptions = pgTable("billing_subscriptions", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  plan: text("plan").notNull(), // starter | pro | scale
+  provider: text("provider").notNull().default("mercadopago"),
+  externalId: text("external_id").notNull().default(""),
+  status: text("status").notNull().default("pending"), // pending | active | canceled | past_due
+  amountBRL: doublePrecision("amount_brl").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const userAlerts = pgTable("user_alerts", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  productId: text("product_id")
+    .notNull()
+    .references(() => canonicalProducts.id, { onDelete: "cascade" }),
+  type: text("type").notNull(), // price_drop | target_cost | trend_surge
+  title: text("title").notNull(),
+  message: text("message").notNull(),
+  read: boolean("read").notNull().default(false),
+  emailSent: boolean("email_sent").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

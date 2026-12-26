@@ -32,6 +32,7 @@ import {
   type MatchedSupplier,
 } from "@/lib/sourcing";
 import { useWorkspace } from "@/context/WorkspaceContext";
+import { trackEvent } from "@/lib/analytics";
 import {
   CompetitionBadge,
   MarketplaceBadge,
@@ -95,6 +96,13 @@ export default function ProductDetailPage() {
           if (!active) return;
           setProduct(data?.product ?? null);
           setRawMatchedSuppliers(data?.matchedSuppliers ?? []);
+          if (data?.product) {
+            trackEvent("radar_product_viewed", {
+              productId: data.product.id,
+              categoryId: data.product.categoryId,
+              opportunityScore: data.product.opportunityScore,
+            });
+          }
           setLoading(false);
         },
       )
@@ -569,12 +577,19 @@ export default function ProductDetailPage() {
                 {unlockFeedback?.supplierId === supplier.id && (
                   <div className="w-full rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
                     <span>{unlockFeedback.message}</span>
-                    {unlockFeedback.requiresAuth && (
+                    {unlockFeedback.requiresAuth ? (
                       <Link
                         href="/login"
                         className="font-semibold text-violet-700 hover:underline shrink-0"
                       >
                         Fazer login →
+                      </Link>
+                    ) : (
+                      <Link
+                        href="/planos"
+                        className="font-semibold text-violet-700 hover:underline shrink-0"
+                      >
+                        Ver planos →
                       </Link>
                     )}
                   </div>

@@ -9,6 +9,7 @@ import React, {
   useState,
 } from "react";
 import { PLAN_UNLOCK_QUOTAS } from "@/lib/plans";
+import { trackEvent } from "@/lib/analytics";
 import type {
   SavedSimulation,
   SupplierReview,
@@ -386,6 +387,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             ? prev.unlockedSupplierIds
             : [...prev.unlockedSupplierIds, supplierId],
         }));
+
+        trackEvent("supplier_contact_unlocked", {
+          supplierId,
+          plan: workspace?.plan ?? "free",
+        });
 
         return { ok: true, contact: data.contact };
       } catch {

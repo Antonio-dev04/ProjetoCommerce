@@ -896,12 +896,19 @@ export default function FornecedoresPage() {
               {unlockFeedback?.supplierId === supplier.id && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 flex items-center justify-between gap-2">
                   <span>{unlockFeedback.message}</span>
-                  {unlockFeedback.requiresAuth && (
+                  {unlockFeedback.requiresAuth ? (
                     <Link
                       href="/login"
                       className="font-semibold text-violet-700 hover:underline shrink-0"
                     >
                       Fazer login →
+                    </Link>
+                  ) : (
+                    <Link
+                      href="/planos"
+                      className="font-semibold text-violet-700 hover:underline shrink-0"
+                    >
+                      Ver planos →
                     </Link>
                   )}
                 </div>

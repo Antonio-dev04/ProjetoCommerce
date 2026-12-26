@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Bell,
   Bookmark,
   Calculator,
   Compass,
@@ -13,6 +14,7 @@ import {
   LogOut,
   Menu,
   Shield,
+  Sparkles,
   X,
 } from "lucide-react";
 import { useWorkspace } from "@/context/WorkspaceContext";
@@ -36,6 +38,7 @@ const NAV_ITEMS: NavItem[] = [
     icon: Bookmark,
     badgeKey: "watchlist",
   },
+  { href: "/planos", label: "Planos", icon: Sparkles },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -51,6 +54,58 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     workspace,
     logout,
   } = useWorkspace();
+
+  const [alerts, setAlerts] = useState<
+    Array<{
+      id: string;
+      productId: string;
+      title: string;
+      message: string;
+      read: boolean;
+      createdAt: string;
+    }>
+  >([]);
+  const [unreadAlerts, setUnreadAlerts] = useState(0);
+  const [alertsOpen, setAlertsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!authenticated) {
+      setAlerts([]);
+      setUnreadAlerts(0);
+      return;
+    }
+    let active = true;
+    fetch("/api/alerts", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            items?: typeof alerts;
+            unreadCount?: number;
+          } | null,
+        ) => {
+          if (!active || !data) return;
+          setAlerts(data.items ?? []);
+          setUnreadAlerts(data.unreadCount ?? 0);
+        },
+      )
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [authenticated, pathname]);
+
+  const markAllAlertsRead = async () => {
+    const res = await fetch("/api/alerts", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    if (res.ok) {
+      setAlerts((prev) => prev.map((a) => ({ ...a, read: true })));
+      setUnreadAlerts(0);
+    }
+  };
 
   const savedCount = watchlist.length + simulations.length;
   const isAdmin = authenticated && user?.role === "admin";
@@ -264,16 +319,75 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     {workspace?.name ?? user.email}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void logout()}
-                  title="Sair da conta"
-                  className="pc-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-violet-100 cursor-pointer"
-                  aria-label="Sair da conta"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setAlertsOpen((o) => !o)}
+                    title="Alertas da Watchlist"
+                    className="pc-pressable relative inline-flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-violet-100 cursor-pointer"
+                    aria-label="Alertas da Watchlist"
+                  >
+                    <Bell className="h-3.5 w-3.5" />
+                    {unreadAlerts > 0 && (
+                      <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-yellow-400 text-[#1e1136] text-[10px] font-bold flex items-center justify-center tabular-nums">
+                        {unreadAlerts}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void logout()}
+                    title="Sair da conta"
+                    className="pc-pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-violet-100 cursor-pointer"
+                    aria-label="Sair da conta"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
+              {alertsOpen && (
+                <div className="rounded-lg bg-[#140b24] border border-white/15 p-2.5 space-y-2 text-[11px]">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-yellow-300">
+                      Alertas ({unreadAlerts} novos)
+                    </span>
+                    {unreadAlerts > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void markAllAlertsRead()}
+                        className="text-violet-200 hover:text-white underline cursor-pointer"
+                      >
+                        Marcar lidos
+                      </button>
+                    )}
+                  </div>
+                  {alerts.length === 0 ? (
+                    <p className="text-violet-300/70">
+                      Nenhum alerta recente na Watchlist.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {alerts.slice(0, 5).map((a) => (
+                        <Link
+                          key={a.id}
+                          href={`/radar/${a.productId}`}
+                          onClick={() => setAlertsOpen(false)}
+                          className={`block rounded-md p-1.5 transition-colors ${
+                            a.read
+                              ? "bg-white/5 text-violet-200/80"
+                              : "bg-violet-600/30 text-white"
+                          }`}
+                        >
+                          <div className="font-semibold truncate">{a.title}</div>
+                          <div className="text-[10px] text-violet-200/70 line-clamp-2">
+                            {a.message}
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="flex items-center justify-between text-[11px] font-medium text-violet-100 pt-1 border-t border-white/10">
                 <span className="capitalize">{workspace?.plan ?? "starter"}</span>
                 <span className="text-yellow-300 font-bold tabular-nums">
@@ -286,8 +400,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   style={{ width: `${quotaPct}%` }}
                 />
               </div>
-              <div className="text-[11px] text-violet-300/75">
-                Desbloqueios no mês
+              <div className="flex items-center justify-between text-[11px] text-violet-300/75">
+                <span>Desbloqueios no mês</span>
+                {workspace?.plan !== "scale" && (
+                  <Link
+                    href="/planos"
+                    className="text-yellow-300 font-semibold hover:underline"
+                  >
+                    Upgrade →
+                  </Link>
+                )}
               </div>
             </div>
           ) : (
